@@ -1,5 +1,99 @@
 (function ($) {
 
+	function handleVectorSync() {
+
+		$(document).on('click', '#btn-geo-sync-single', function (e) {
+			e.preventDefault();
+
+			const $btn = $(this);
+			const postId = geo_optimizer.post_id || $('#post_ID').val();
+			if (!postId) return;
+
+			$btn.prop('disabled', true).text('Synchro...');
+
+			$.ajax({
+				url: geo_optimizer.ajax_url,
+				method: 'POST',
+				dataType: 'json',
+				data: {
+					action: 'geo_opt_vector_batch',
+					nonce: geo_optimizer.nonce,
+					ids: [postId],
+					force: 1
+				},
+				success: function (res) {
+					if (res.success && (!res.data.errors || !res.data.errors.length)) {
+						window.location.reload();
+					} else {
+						const err = (res.data && res.data.errors && res.data.errors[0]) || 'Erreur lors de la synchronisation.';
+						alert(err);
+						$btn.prop('disabled', false).text('Synchroniser');
+					}
+				},
+				error: function () {
+					alert('Erreur réseau lors de la synchronisation.');
+					$btn.prop('disabled', false).text('Synchroniser');
+				}
+			});
+		});
+
+		$(document).on('click', '.js-geo-vector-sync', async function (e) {
+			e.preventDefault();
+
+			const ids = $(this).data('ids') || [];
+			const force = $(this).data('force') ? 1 : 0;
+
+			if (!ids.length) return;
+
+			$('.js-geo-vector-sync').prop('disabled', true);
+			const $box = $('#geo-vector-progress-box').show();
+			const $bar = $('#geo-vector-progress-bar');
+			const $counter = $('#geo-vector-progress-counter');
+			const $label = $('#geo-vector-progress-label');
+			const $errors = $('#geo-vector-progress-errors').empty();
+
+			const batchSize = 5; // Lots de 5 pages pour éviter tout timeout PHP / Bedrock
+			let processed = 0;
+
+			for (let i = 0; i < ids.length; i += batchSize) {
+				const batch = ids.slice(i, i + batchSize);
+				$counter.text(processed + ' / ' + ids.length);
+
+				try {
+					const res = await $.ajax({
+						url: geo_optimizer.ajax_url,
+						method: 'POST',
+						dataType: 'json',
+						data: {
+							action: 'geo_opt_vector_batch',
+							nonce: geo_optimizer.nonce,
+							ids: batch,
+							force: force
+						}
+					});
+
+					if (res.success && res.data.errors && res.data.errors.length) {
+						res.data.errors.forEach(err => {
+							$errors.append($('<div>').text('⚠️ ' + err));
+						});
+					} else if (!res.success) {
+						$errors.append($('<div>').text('⚠️ Erreur lot : ' + ((res.data && res.data.message) || 'Inconnue')));
+					}
+				} catch (err) {
+					$errors.append($('<div>').text('⚠️ Erreur réseau sur le lot ' + (i / batchSize + 1)));
+				}
+
+				processed += batch.length;
+				const pct = Math.min(100, Math.round((processed / ids.length) * 100));
+				$bar.css('width', pct + '%');
+				$counter.text(processed + ' / ' + ids.length);
+			}
+
+			$label.text('✅ Synchronisation terminée ! Rechargement...');
+			setTimeout(() => window.location.reload(), 1200);
+		});
+	}
+
 	function checkConnection() {
 
 		const $statusBadge = $('#geo-llm-status-badge.is-checking');
@@ -220,5 +314,6 @@
 		checkConnection();
 		handleGeneration();
 		handleBlockClick();
+		handleVectorSync();
 	});
 })(jQuery);

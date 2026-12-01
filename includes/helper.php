@@ -66,6 +66,7 @@ class GEOOPT_Helper{
             'discrepancy_txt'=>'',
             'has_seo_title'=>false,
             'has_seo_metadesc'=>false,
+            'include_in_llmstxt'=>false,
             'model'=>'',
             'provider'=>''
         ], $eval);

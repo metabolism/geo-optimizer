@@ -15,8 +15,8 @@ class GEOOPT_Post{
 
        add_meta_box(
                'llms_markdown_preview',
-               'Markdown (llms-full.txt)',
-               [$this, 'render_llms_markdown_metabox'],
+               'Markdown (VectorDB)',
+               [$this, 'render_markdown_metabox'],
                $postTypes,
                'normal',
                'low'
@@ -26,7 +26,7 @@ class GEOOPT_Post{
     /**
      * Affiche le contenu de la metabox.
      */
-    public function render_llms_markdown_metabox(\WP_Post $post): void
+    public function render_markdown_metabox(\WP_Post $post): void
     {
         // Évite de lancer le rendu sur un brouillon automatique vide
         if ($post->post_status === 'auto-draft' || empty($post->post_content)) {
@@ -35,8 +35,7 @@ class GEOOPT_Post{
         }
 
         // 1. Rendu des blocs Gutenberg
-        $html = do_blocks($post->post_content);
-        $markdown = GEOOPT_Helper::to_markdown($html);
+        $markdown = GEOOPT_Vector_Indexer::build_post_markdown($post);
         $charCount  = mb_strlen($markdown);
         $tokenEst   = (int) ceil($charCount / 4); // Estimation rapide (~4 caractères par token)
         $textareaId = 'llms-markdown-output-' . $post->ID;

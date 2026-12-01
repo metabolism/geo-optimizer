@@ -201,6 +201,16 @@ class GEOOPT_Settings{
                                 </div>
                             </div>
 
+                            <div class="geo-field-row">
+                                <label for="geo_ds_id"><?=__("Data Source Id (Custom)", 'geo-optimizer')?></label>
+                                <div class="geo-field-input">
+                                    <div class="geo-input-icon-wrapper">
+                                        <input type="text" id="geo_ds_id" name="geoopt_settings[ds_id]" value="<?php echo esc_attr($options['ds_id'] ?? ''); ?>" class="geo-input" placeholder="ex: ABCDEF1234">
+                                    </div>
+                                    <small><?=__("ID de la source de données de type <code>CUSTOM</code> dans votre Knowledge Base Bedrock.", 'geo-optimizer')?></small>
+                                </div>
+                            </div>
+
                         </div>
                     </div>
                 </div>
@@ -382,6 +392,7 @@ class GEOOPT_Settings{
         else
             $new_input['aws_secret_access_key'] = GEOOPT::get_option('aws_secret_access_key');
 
+        $new_input['ds_id'] = sanitize_text_field($input['ds_id'] ?? '');
         $new_input['kb_id'] = sanitize_text_field($input['kb_id']??'');
         $new_input['provider'] = sanitize_text_field('AWS Bedrock');
         $new_input['model'] = sanitize_text_field($input['model']??'');

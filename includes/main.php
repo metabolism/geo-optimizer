@@ -57,16 +57,19 @@ class GEOOPT{
         include GEOOPT_DIR.'/includes/provider/provider.php';
         include GEOOPT_DIR.'/includes/provider/aws.php';
 
+        include GEOOPT_DIR.'/includes/service/vectorindexer.php';
+
         include GEOOPT_DIR.'/includes/helper.php';
         include GEOOPT_DIR.'/includes/settings.php';
         include GEOOPT_DIR.'/includes/tools.php';
-        include GEOOPT_DIR.'/includes/actions.php';
+        include GEOOPT_DIR.'/includes/metabox.php';
         include GEOOPT_DIR.'/includes/dashboard.php';
         include GEOOPT_DIR.'/includes/generation.php';
         include GEOOPT_DIR.'/includes/review.php';
         include GEOOPT_DIR.'/includes/listing.php';
         include GEOOPT_DIR.'/includes/schema.php';
         include GEOOPT_DIR.'/includes/post.php';
+        include GEOOPT_DIR.'/includes/llmstxt.php';
     }
 
     /**

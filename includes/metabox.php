@@ -2,7 +2,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-class GEOOPT_Actions{
+class GEOOPT_Metabox{
 
     private $ai_disclosure_levels = [
             ''               => 'Non spécifié',
@@ -43,6 +43,9 @@ class GEOOPT_Actions{
 
             $geo_custom_prompt = sanitize_textarea_field($_POST['geo_custom_prompt']??'');
             update_post_meta($post_id,'_geo_custom_prompt', $geo_custom_prompt);
+
+            $geo_include_in_llmstxt = boolval($_POST['geo_include_llmstxt']??'');
+            update_post_meta($post_id,'_geo_include_in_llmstxt', $geo_include_in_llmstxt);
         }
 
         // 3. Récupérer les noms des blocs configurés
@@ -88,12 +91,12 @@ class GEOOPT_Actions{
         foreach (GEOOPT::get_option('post_types', []) as $post_type){
 
             add_meta_box(
-                'geoopt_calculator',
-                __( 'GEO Optimizer', 'geo-optimizer' ),
-                [$this, 'add_meta_box'],
-                $post_type,
-                'side',
-                'high'
+                    'geoopt_calculator',
+                    __( 'GEO Optimizer', 'geo-optimizer' ),
+                    [$this, 'add_meta_box'],
+                    $post_type,
+                    'side',
+                    'high'
             );
         }
     }
@@ -110,6 +113,24 @@ class GEOOPT_Actions{
         $eval = get_geo_evaluation($post->ID);
         $current_level = GEOOPT::get_disclosure_level($post->ID);
         $geo_custom_prompt = get_post_meta($post->ID, '_geo_custom_prompt', true);
+        $geo_include_in_llmstxt = get_post_meta($post->ID, '_geo_include_in_llmstxt', true);
+
+        $vector_synced_at = get_post_meta($post->ID, '_geoopt_vector_synced_at', true);
+        $saved_vector_hash = get_post_meta($post->ID, '_geoopt_vector_hash', true);
+        $is_indexable = GEOOPT_Vector_Indexer::is_indexable($post);
+
+        $vector_status = 'missing'; // 'valid' | 'outdated' | 'missing' | 'excluded'
+
+        if (!$is_indexable) {
+            $vector_status = 'excluded';
+        } elseif ($vector_synced_at) {
+            $title    = html_entity_decode(get_the_title($post), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $url      = get_permalink($post);
+            $markdown = GEOOPT_Vector_Indexer::build_post_markdown($post);
+            $current_v_hash = md5($title . '|' . $url . '|' . $markdown);
+
+            $vector_status = ($saved_vector_hash === $current_v_hash) ? 'valid' : 'outdated';
+        }
 
         wp_nonce_field('geo_opt_save_action', 'geo_opt_nonce');
 
@@ -160,6 +181,41 @@ class GEOOPT_Actions{
                     <span class="dashicons <?php echo $eval['has_seo_title'] && $eval['has_seo_metadesc'] ? 'dashicons-yes-alt' : 'dashicons-dismiss'; ?>"></span>
                     Titre et meta description
                 </div>
+                <?php
+                $v_class = match ($vector_status) {
+                    'valid'    => 'is-valid',
+                    'outdated' => 'is-warning',
+                    default    => 'is-missing',
+                };
+                $v_icon = match ($vector_status) {
+                    'valid'    => 'dashicons-yes-alt',
+                    'outdated' => 'dashicons-warning',
+                    'excluded' => 'dashicons-hidden',
+                    default    => 'dashicons-dismiss',
+                };
+                $v_label = match ($vector_status) {
+                    'valid'    => 'Vector DB à jour',
+                    'outdated' => 'Vector DB à resynchroniser',
+                    'excluded' => 'Non indexable (brouillon / noindex)',
+                    default    => 'Absent de la Vector DB',
+                };
+                ?>
+                <div class="geo-check-item <?= esc_attr($v_class) ?>" title="<?= $vector_synced_at ? esc_attr('Dernière synchro : ' . date_i18n('d/m/Y H:i', strtotime($vector_synced_at))) : '' ?>">
+                    <span class="dashicons <?= esc_attr($v_icon) ?>"></span>
+                    <?= esc_html($v_label) ?>
+
+                    <?php if ($is_indexable && $vector_status !== 'valid' && !empty(GEOOPT::get_option('ds_id'))): ?>
+                        <button type="button" class="button-link" id="btn-geo-sync-single" style="font-size:11px; text-decoration:underline;">
+                            Synchroniser
+                        </button>
+                    <?php endif; ?>
+                </div>
+                <?php if ($vector_synced_at): ?>
+                    <div class="geo-last-generated" style="margin-top: 4px;">
+                        Dernière synchro Vector DB : <?php echo esc_html(date_i18n('d/m/Y H:i', strtotime($vector_synced_at))); ?>
+                    </div>
+                <?php endif; ?>
+
                 <?php if ($eval['is_outdated'] && $eval['last_generated']): ?>
                     <div class="geo-check-item is-warning">
                         <span class="dashicons dashicons-warning"></span>
@@ -181,12 +237,19 @@ class GEOOPT_Actions{
             <!-- Formulaire de déclenchement -->
             <div class="geo-action-box">
                 <label for="geo_custom_prompt"><strong>Consigne spécifique (optionnel) :</strong></label>
-                <textarea id="geo_custom_prompt" name="geo_custom_prompt" rows="3" placeholder="Ex: Met l'accent sur les dates clés ou les aspects régionaux..." style="width:100%; margin: 6px 0 10px; font-size:12px;"><?=$geo_custom_prompt?></textarea>
+                <textarea id="geo_custom_prompt" name="geo_custom_prompt" rows="3" placeholder="Ex: Mets l'accent sur les dates clés ou les aspects régionaux..." style="width:100%; margin: 6px 0 10px; font-size:12px;"><?=$geo_custom_prompt?></textarea>
 
                 <div class="geo-checkbox-row" >
                     <label for="geo_update_seo_meta">
                         <input type="checkbox" id="geo_update_seo_meta" name="geo_update_seo_meta" value="1">
                         <span>Optimiser le titre et la meta description SEO</span>
+                    </label>
+                </div>
+
+                <div class="geo-checkbox-row" >
+                    <label for="geo_include_llmstxt">
+                        <input type="checkbox" id="geo_include_llmstxt" name="geo_include_llmstxt" value="1" <?php if ($geo_include_in_llmstxt): ?>checked<?php endif;?>>
+                        <span>Inclure cette page dans le llms.txt</span>
                     </label>
                 </div>
 
@@ -221,4 +284,4 @@ class GEOOPT_Actions{
     }
 }
 
-new GEOOPT_Actions();
+new GEOOPT_Metabox();

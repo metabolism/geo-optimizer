@@ -21,6 +21,59 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
         }
     }
 
+    /**
+     * Supprime par lots de 1000 tous les fichiers présents sous le préfixe pages/ du bucket S3.
+     * Un trigger_sync() (StartIngestionJob) lancé à la fin répercute la purge dans la Knowledge Base.
+     */
+    public function purge_all_pages(?string $next_token = null): array
+    {
+        $bucket = trim((string) GEOOPT::get_option('s3_bucket'));
+        $prefix = $this->get_normalized_prefix();
+
+        if (empty($bucket)) {
+            throw new \Exception('Nom du bucket S3 manquant dans les réglages.');
+        }
+
+        $s3   = $this->get_s3_client();
+        $args = [
+            'Bucket'  => $bucket,
+            'Prefix'  => $prefix,
+            'MaxKeys' => 1000,
+        ];
+        if (!empty($next_token)) {
+            $args['ContinuationToken'] = $next_token;
+        }
+
+        $list     = $s3->listObjectsV2($args);
+        $contents = $list['Contents'] ?? [];
+
+        $objects_to_delete = [];
+        foreach ($contents as $obj) {
+            if (!empty($obj['Key']) && $obj['Key'] !== $prefix) {
+                $objects_to_delete[] = ['Key' => $obj['Key']];
+            }
+        }
+
+        $deleted = 0;
+        if (!empty($objects_to_delete)) {
+            $res     = $s3->deleteObjects([
+                'Bucket' => $bucket,
+                'Delete' => [
+                    'Objects' => $objects_to_delete,
+                    'Quiet'   => false,
+                ],
+            ]);
+            $deleted = count($res['Deleted'] ?? $objects_to_delete);
+        }
+
+        $next = !empty($list['IsTruncated']) ? ($list['NextContinuationToken'] ?? null) : null;
+
+        return [
+            'deleted'    => $deleted,
+            'next_token' => $next,
+        ];
+    }
+
     public function retrieve(string $post_url, string $summary, int $number_of_results = 2): array
     {
         $post_url = GEOOPT_Helper::normalize_prod_url($post_url);

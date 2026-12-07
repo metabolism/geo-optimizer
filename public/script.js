@@ -157,7 +157,7 @@
 				action: 'geo_opt_start_ingestion',
 				nonce: geo_optimizer.nonce
 			}, function (res) {
-				$btn.prop('disabled', false).text('Lancer la synchro KB maintenant');
+				$btn.prop('disabled', false).text('Synchroniser l\'index KB');
 				if (!res.success) {
 					alert('Erreur : ' + ((res.data && res.data.message) || 'Impossible de lancer le job.'));
 					return;

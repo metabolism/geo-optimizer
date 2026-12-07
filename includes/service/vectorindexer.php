@@ -24,11 +24,51 @@ class GEOOPT_Vector_Indexer
         add_action('wp_ajax_geo_opt_vector_batch', [$this, 'ajax_sync_s3_batch']);
         add_action('wp_ajax_geo_opt_start_ingestion', [$this, 'ajax_start_ingestion']);
         add_action('wp_ajax_geo_opt_ingestion_status', [$this, 'ajax_ingestion_status']);
+        add_action('wp_ajax_geo_opt_vector_purge', [$this, 'ajax_purge_kb']);
 
         // Commandes WP-CLI : wp geoopt sync-s3 [--force] & wp geoopt ingest
         if (defined('WP_CLI') && WP_CLI) {
             \WP_CLI::add_command('geoopt sync-s3', [$this, 'cli_sync_s3']);
             \WP_CLI::add_command('geoopt ingest', [$this, 'cli_start_ingestion']);
+        }
+    }
+
+    /**
+     * AJAX : Vide tous les fichiers du stockage distant, réinitialise les metas WP
+     * et lance immédiatement la synchronisation de la Knowledge Base pour vider l'index.
+     */
+    public function ajax_purge_kb(): void
+    {
+        check_ajax_referer('geo-opt', 'nonce');
+
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(['message' => 'Action réservée aux administrateurs.'], 403);
+        }
+
+        $next_token = sanitize_text_field(wp_unslash($_POST['next_token'] ?? ''));
+
+        try {
+            $result = $this->provider->purge_all_pages($next_token ?: null);
+
+            // Dernier lot terminé : on nettoie les postmeta WP et on lance StartIngestionJob
+            if (empty($result['next_token'])) {
+                delete_post_meta_by_key('_geoopt_vector_hash');
+                delete_post_meta_by_key('_geoopt_s3_key');
+                delete_post_meta_by_key('_geoopt_vector_synced_at');
+
+                $sync = $this->provider->trigger_sync();
+                if (!empty($sync['started'])) {
+                    update_option('geoopt_kb_dirty', 0, false);
+                    update_option('geoopt_last_ingestion_job', $sync['job'], false);
+                } else {
+                    self::schedule_ingestion_job(120);
+                }
+                $result['sync'] = $sync;
+            }
+
+            wp_send_json_success($result);
+        } catch (\Throwable $e) {
+            wp_send_json_error(['message' => $e->getMessage()], 500);
         }
     }
 

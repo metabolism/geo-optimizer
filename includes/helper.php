@@ -388,11 +388,12 @@ class GEOOPT_Helper{
         $cost_usd      = (float) get_option('geoopt_estimated_cost_usd', 0.0);
         $pricing       = self::get_model_pricing_usd_per_million((string) GEOOPT::get_option('model', ''));
 
-        // Rétrocompatibilité si des tokens ont été enregistrés avant la séparation input/output
-        if ($total_tokens > 0 && ($input_tokens + $output_tokens) === 0) {
-            $input_tokens  = (int) round($total_tokens * 0.85);
-            $output_tokens = $total_tokens - $input_tokens;
-            $cost_usd      = (($input_tokens / 1_000_000) * $pricing['input']) + (($output_tokens / 1_000_000) * $pricing['output']);
+        // Si des tokens historiques existent avant la ventilation entrée/sortie, on les intègre au coût
+        $untracked = max(0, $total_tokens - ($input_tokens + $output_tokens));
+        if ($untracked > 0) {
+            $est_in   = (int) round($untracked * 0.85);
+            $est_out  = $untracked - $est_in;
+            $cost_usd += (($est_in / 1_000_000) * $pricing['input']) + (($est_out / 1_000_000) * $pricing['output']);
         }
 
         return [

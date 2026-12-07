@@ -5,6 +5,12 @@ if (!defined('ABSPATH')) exit;
 interface GEOOPT_Provider {
 
     /**
+     * Vide intégralement le stockage/index vectoriel du provider (paginé).
+     * Retourne ['deleted' => int, 'next_token' => string|null]
+     */
+    public function purge_all_pages(?string $next_token = null): array;
+
+    /**
      * Recherche sémantique dans la Vector DB.
      * Retourne une liste de résultats contenant au minimum 'post_id', 'url', 'title', 'text'.
      */

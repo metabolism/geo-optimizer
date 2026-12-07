@@ -168,6 +168,61 @@
 				refreshIngestionStatus(false);
 			});
 		});
+
+		// 4. Purge intégrale de S3 (pages/*) + lancement automatique du StartIngestionJob de nettoyage
+		$(document).on('click', '#btn-geo-vector-purge', async function (e) {
+			e.preventDefault();
+
+			if (!confirm('⚠️ Attention : tous les fichiers présents dans le dossier S3 pages/ vont être supprimés et la Knowledge Base sera vidée (y compris les anciens documents).\n\nConfirmer la remise à zéro complète ?')) {
+				return;
+			}
+
+			$('.js-geo-vector-sync, #btn-geo-vector-purge, #btn-geo-trigger-ingestion').prop('disabled', true);
+			$('#geo-vector-progress-box').show();
+			const $bar = $('#geo-vector-progress-bar').css({ width: '20%', background: '#d63638' });
+			const $counter = $('#geo-vector-progress-counter').text('0 fichier supprimé');
+			const $label = $('#geo-vector-progress-label').text('Suppression des fichiers S3 en cours...');
+			const $errors = $('#geo-vector-progress-errors').empty();
+
+			let nextToken = '';
+			let totalDeleted = 0;
+
+			do {
+				try {
+					const res = await $.ajax({
+						url: geo_optimizer.ajax_url,
+						method: 'POST',
+						dataType: 'json',
+						data: {
+							action: 'geo_opt_vector_purge',
+							nonce: geo_optimizer.nonce,
+							next_token: nextToken
+						}
+					});
+
+					if (!res.success) {
+						$errors.append($('<div>').text('⚠️ ' + ((res.data && res.data.message) || 'Erreur lors de la purge.')));
+						break;
+					}
+
+					totalDeleted += (res.data.deleted || 0);
+					nextToken = res.data.next_token || '';
+					$counter.text(totalDeleted + ' fichiers S3 supprimés');
+					$bar.css('width', nextToken ? '65%' : '100%');
+				} catch (xhr) {
+					const msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || 'Erreur réseau lors de la purge.';
+					$errors.append($('<div>').text('⚠️ ' + msg));
+					break;
+				}
+			} while (nextToken);
+
+			if (!$errors.children().length) {
+				$label.text('✅ S3 vidé (' + totalDeleted + ' fichiers supprimés) et synchronisation Bedrock démarrée. Rechargement...');
+				setTimeout(() => window.location.reload(), 1500);
+			} else {
+				$('.js-geo-vector-sync, #btn-geo-vector-purge, #btn-geo-trigger-ingestion').prop('disabled', false);
+			}
+		});
 	}
 
 	function checkConnection() {

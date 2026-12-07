@@ -33,7 +33,15 @@ class GEOOPT_Review
 
         $geo_evaluation = GEOOPT_Helper::set_geo_evaluation($post_id, ['needs_review'=>false]);
 
-        wp_send_json(['success'=>true, 'evaluation'=>$geo_evaluation]);
+        if (class_exists('GEOOPT_Vector_Indexer') && !empty(GEOOPT::get_option('s3_bucket'))) {
+            try {
+                (new GEOOPT_Vector_Indexer())->sync_post_to_s3($post_id, false, true);
+            } catch (\Throwable $e) {
+                error_log('[GEOOPT Review Sync Error] Post #' . $post_id . ': ' . $e->getMessage());
+            }
+        }
+
+        wp_send_json_success(['evaluation'=>$geo_evaluation]);
     }
 
     public function front_filter_unreviewed_block($pre_render, $parsed_block){

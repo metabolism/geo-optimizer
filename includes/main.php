@@ -10,6 +10,7 @@ class GEOOPT{
 
     private static $options;
     private static $is_enabled;
+    private static ?GEOOPT_Provider $provider = null;
 
     public function __construct() {
 
@@ -22,7 +23,20 @@ class GEOOPT{
         $this->plugin_dir_path = plugin_dir_path( GEOOPT_FILE );
         $this->plugin_dir_url  = plugin_dir_url( GEOOPT_FILE );
 
-        add_action( 'admin_head', [$this, 'admin_head'] );
+        add_action( 'admin_enqueue_scripts', [$this, 'admin_enqueue_scripts'] );
+        add_action( 'admin_bar_menu', [$this, 'admin_bar_menu'], 90 );
+    }
+
+    /**
+     * Factory centralisée pour instancier le provider actif (extensible via filtre).
+     */
+    public static function get_provider(): GEOOPT_Provider
+    {
+        if (is_null(self::$provider)) {
+            $provider = apply_filters('geoopt_provider_instance', null, self::$options);
+            self::$provider = ($provider instanceof GEOOPT_Provider) ? $provider : new GEOOPT_AWS_Provider();
+        }
+        return self::$provider;
     }
 
     /**
@@ -70,12 +84,70 @@ class GEOOPT{
         include GEOOPT_DIR.'/includes/schema.php';
         include GEOOPT_DIR.'/includes/post.php';
         include GEOOPT_DIR.'/includes/llmstxt.php';
+        include GEOOPT_DIR.'/includes/media.php';
     }
 
     /**
-     * add Custom css
+     * Affiche dans la barre d'administration WordPress (éditeurs & administrateurs)
+     * le volume de tokens consommés et le budget estimé en USD ($).
      */
-    public function admin_head()
+    public function admin_bar_menu(\WP_Admin_Bar $wp_admin_bar): void
+    {
+        if (!self::is_enabled() || !current_user_can('edit_posts')) {
+            return;
+        }
+
+        $stats = GEOOPT_Helper::get_token_usage_stats();
+        $formatted_tokens = GEOOPT_Helper::format_compact_number($stats['total_tokens']);
+        $formatted_cost   = '$' . number_format($stats['estimated_cost_usd'], $stats['estimated_cost_usd'] < 1 ? 3 : 2, '.', '');
+
+        $wp_admin_bar->add_node([
+            'id'    => 'geoopt-token-usage',
+            'title' => sprintf(
+                '<span class="ab-icon dashicons-chart-bar" style="top:2px;"></span><span class="ab-label">GEO : %s tokens (~%s)</span>',
+                esc_html($formatted_tokens),
+                esc_html($formatted_cost)
+            ),
+            'href'  => current_user_can('edit_others_posts')
+                ? admin_url('tools.php?page=geo-optimizer')
+                : (current_user_can('manage_options') ? admin_url('options-general.php?page=geo-optimizer-options') : false),
+            'meta'  => [
+                'title' => sprintf(
+                    'Consommation IA cumulée : %s tokens (Entrée : %s | Sortie : %s) — Budget estimé : %s USD',
+                    number_format_i18n($stats['total_tokens']),
+                    number_format_i18n($stats['input_tokens']),
+                    number_format_i18n($stats['output_tokens']),
+                    $formatted_cost
+                ),
+            ],
+        ]);
+
+        // Sous-menu détaillé au survol (visible par tous les éditeurs)
+        $wp_admin_bar->add_node([
+            'parent' => 'geoopt-token-usage',
+            'id'     => 'geoopt-token-usage-details',
+            'title'  => sprintf(
+                'Entrée : %s tok. | Sortie : %s tok.',
+                number_format_i18n($stats['input_tokens']),
+                number_format_i18n($stats['output_tokens'])
+            ),
+        ]);
+
+        $wp_admin_bar->add_node([
+            'parent' => 'geoopt-token-usage',
+            'id'     => 'geoopt-token-usage-cost',
+            'title'  => sprintf(
+                'Coût estimé (%s) : %s USD',
+                esc_html($stats['model_label']),
+                esc_html($formatted_cost)
+            ),
+        ]);
+    }
+
+    /**
+     * Enqueue admin assets
+     */
+    public function admin_enqueue_scripts()
     {
         global $post;
 

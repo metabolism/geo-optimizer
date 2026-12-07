@@ -306,3 +306,53 @@ th#geo-score, td.geo-score.column-geo-score {
     line-height: 1.4;
     color: #646970;
 }
+
+/* Accordéon Consigne spécifique (Sidebar) */
+.geo-advanced-prompt {
+    margin: 10px 0 12px;
+    border-top: 1px dashed #dcdcde;
+    padding-top: 8px;
+}
+
+.geo-advanced-prompt summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: #2271b1;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.geo-advanced-prompt summary::-webkit-details-marker {
+    display: none;
+}
+
+.geo-advanced-prompt summary::before {
+    content: "▸";
+    font-size: 11px;
+    transition: transform 0.15s ease;
+}
+
+.geo-advanced-prompt[open] summary::before {
+    transform: rotate(90deg);
+}
+
+.geo-advanced-prompt textarea {
+    width: 100%;
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.geo-disclosure-box {
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+}
+
+.geo-checkbox-row {
+    margin-bottom: 7px;
+    font-size: 12px;
+}

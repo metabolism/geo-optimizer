@@ -37,27 +37,34 @@
 			});
 		});
 
+		// 1. Envoi par lots vers S3
 		$(document).on('click', '.js-geo-vector-sync', async function (e) {
 			e.preventDefault();
 
 			const ids = $(this).data('ids') || [];
 			const force = $(this).data('force') ? 1 : 0;
+			const needConfirm = $(this).data('confirm') ? true : false;
 
 			if (!ids.length) return;
 
+			if (needConfirm && !confirm('⚠️ Attention : ré-écrire tout le corpus sur S3 forcera Bedrock à re-vectoriser toutes les pages (~30 min à cause des quotas Cohere Embed v4).\n\nContinuer malgré tout ?')) {
+				return;
+			}
+
 			$('.js-geo-vector-sync').prop('disabled', true);
-			const $box = $('#geo-vector-progress-box').show();
-			const $bar = $('#geo-vector-progress-bar');
+			$('#geo-vector-progress-box').show();
+			const $bar = $('#geo-vector-progress-bar').css('width', '0%');
 			const $counter = $('#geo-vector-progress-counter');
-			const $label = $('#geo-vector-progress-label');
+			const $label = $('#geo-vector-progress-label').text('Synchronisation S3 en cours...');
 			const $errors = $('#geo-vector-progress-errors').empty();
 
-			const batchSize = 5; // Lots de 5 pages pour éviter tout timeout PHP / Bedrock
+			const batchSize = 10;
 			let processed = 0;
+			let totalIndexed = 0;
 
 			for (let i = 0; i < ids.length; i += batchSize) {
 				const batch = ids.slice(i, i + batchSize);
-				$counter.text(processed + ' / ' + ids.length);
+				const isLast = (i + batchSize) >= ids.length ? 1 : 0;
 
 				try {
 					const res = await $.ajax({
@@ -68,29 +75,98 @@
 							action: 'geo_opt_vector_batch',
 							nonce: geo_optimizer.nonce,
 							ids: batch,
-							force: force
+							force: force,
+							is_last: isLast
 						}
 					});
 
-					if (res.success && res.data.errors && res.data.errors.length) {
-						res.data.errors.forEach(err => {
-							$errors.append($('<div>').text('⚠️ ' + err));
-						});
-					} else if (!res.success) {
-						$errors.append($('<div>').text('⚠️ Erreur lot : ' + ((res.data && res.data.message) || 'Inconnue')));
+					if (res.success) {
+						totalIndexed += (res.data.indexed || 0);
+						if (res.data.errors && res.data.errors.length) {
+							res.data.errors.forEach(err => $errors.append($('<div>').text('⚠️ ' + err)));
+						}
+					} else {
+						$errors.append($('<div>').text('⚠️ ' + ((res.data && res.data.message) || 'Erreur lot')));
 					}
 				} catch (err) {
-					$errors.append($('<div>').text('⚠️ Erreur réseau sur le lot ' + (i / batchSize + 1)));
+					$errors.append($('<div>').text('⚠️ Erreur réseau sur le lot ' + (Math.floor(i / batchSize) + 1)));
 				}
 
 				processed += batch.length;
-				const pct = Math.min(100, Math.round((processed / ids.length) * 100));
-				$bar.css('width', pct + '%');
-				$counter.text(processed + ' / ' + ids.length);
+				$bar.css('width', Math.min(100, Math.round((processed / ids.length) * 100)) + '%');
+				$counter.text(processed + ' / ' + ids.length + ' (' + totalIndexed + ' envoyées sur S3)');
 			}
 
-			$label.text('✅ Synchronisation terminée ! Rechargement...');
-			setTimeout(() => window.location.reload(), 1200);
+			$label.text('✅ Dépôt S3 terminé (' + totalIndexed + ' pages mises à jour). Synchronisation KB programmée.');
+			setTimeout(() => window.location.reload(), 1500);
+		});
+
+		// 2. Actualisation du statut du dernier Ingestion Job + compteur de docs KB
+		function refreshIngestionStatus(countDocs = false) {
+			const $btn = $('#btn-geo-refresh-job').prop('disabled', true);
+			$.post(geo_optimizer.ajax_url, {
+				action: 'geo_opt_ingestion_status',
+				nonce: geo_optimizer.nonce,
+				count_docs: countDocs ? 1 : 0
+			}, function (res) {
+				$btn.prop('disabled', false);
+				if (!res.success) {
+					alert((res.data && res.data.message) || 'Erreur AWS');
+					return;
+				}
+				const job = res.data.job;
+				if (job) {
+					const failColor = job.failed > 0 ? '#d63638' : '#00a32a';
+					let html = '<strong>Dernier Job (<code>' + job.id + '</code>) :</strong> '
+						+ 'Statut <code>' + job.status + '</code> — '
+						+ 'Scannés : ' + job.scanned + ' | '
+						+ 'Nouveaux : ' + job.indexed_new + ' | '
+						+ 'Modifiés : ' + job.indexed_modified + ' | '
+						+ 'Supprimés : ' + job.deleted + ' | '
+						+ '<strong style="color:' + failColor + ';">En échec : ' + job.failed + '</strong>';
+
+					if (job.failed > 0) {
+						html += '<div style="color:#d63638; margin-top:6px;">⚠️ Attention : ' + job.failed + ' document(s) en échec malgré la fin du job. Vérifiez les logs Bedrock.</div>';
+					}
+					if (job.failure_reasons && job.failure_reasons.length) {
+						html += '<div style="color:#d63638; margin-top:4px;">' + job.failure_reasons.join(' / ') + '</div>';
+					}
+					$('#geo-job-details').html(html);
+
+					// Polling auto toutes les 10s tant que le job est IN_PROGRESS ou STARTING
+					if (job.status === 'IN_PROGRESS' || job.status === 'STARTING') {
+						setTimeout(() => refreshIngestionStatus(false), 10000);
+					}
+				}
+				if (res.data.doc_count !== null && res.data.doc_count !== undefined) {
+					$('#geo-kb-doc-counter').html('📊 Total actuellement indexé dans la Knowledge Base : <strong>' + res.data.doc_count + ' documents</strong>.');
+				}
+			});
+		}
+
+		$(document).on('click', '#btn-geo-refresh-job', function (e) {
+			e.preventDefault();
+			refreshIngestionStatus(true);
+		});
+
+		// 3. Lancement manuel de StartIngestionJob
+		$(document).on('click', '#btn-geo-trigger-ingestion', function (e) {
+			e.preventDefault();
+			const $btn = $(this).prop('disabled', true).text('Démarrage...');
+			$.post(geo_optimizer.ajax_url, {
+				action: 'geo_opt_start_ingestion',
+				nonce: geo_optimizer.nonce
+			}, function (res) {
+				$btn.prop('disabled', false).text('Lancer la synchro KB maintenant');
+				if (!res.success) {
+					alert('Erreur : ' + ((res.data && res.data.message) || 'Impossible de lancer le job.'));
+					return;
+				}
+				if (!res.data.started && res.data.reason === 'already_running') {
+					alert('Un job d\'ingestion est déjà en cours sur Bedrock (' + res.data.job.status + '). Patientez quelques minutes.');
+				}
+				refreshIngestionStatus(false);
+			});
 		});
 	}
 

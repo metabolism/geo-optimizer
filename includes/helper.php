@@ -218,34 +218,63 @@ class GEOOPT_Helper{
      * @param $position
      * @return void
      */
-    private static function insert_block(&$post, $block_name, $block_data, $position=1)
+    private static function insert_block(&$post, $block_name, $block_data, $position = 1)
     {
-        foreach ($block_data as $name => $value){
+        if (empty($block_name)) {
+            return;
+        }
 
+        foreach ($block_data as $name => $value) {
+            if (str_starts_with((string) $name, '_')) {
+                continue;
+            }
             $key = self::geo_opt_get_block_field_key($block_name, $name);
-            $block_data['_'.$name] = $key;
+            if ($key) {
+                $block_data['_' . $name] = $key;
+            }
         }
 
         $new_block = [
             'blockName'    => $block_name,
             'attrs'        => [
-                'name' => $block_name,
-                'data' => $block_data,
+                'name'      => $block_name,
+                'data'      => $block_data,
                 'className' => 'is-pending-review',
-                'mode' => 'preview'
+                'mode'      => 'preview'
             ],
             'innerBlocks'  => [],
             'innerHTML'    => '',
             'innerContent' => [],
         ];
 
-        $existing_blocks = parse_blocks($post->post_content);
+        // Relire le post_content brut directement depuis la BDD (sans cache objet)
+        global $wpdb;
+        $fresh_content = (string) $wpdb->get_var($wpdb->prepare("SELECT post_content FROM {$wpdb->posts} WHERE ID = %d", $post->ID));
+        if ($fresh_content === '') {
+            $fresh_content = $post->post_content;
+        }
 
-        $filtered_blocks = array_values(array_filter($existing_blocks, function($block) use($block_name) {
-            return $block['blockName']!=$block_name && !empty($block['blockName']);
+        $existing_blocks = parse_blocks($fresh_content);
+
+        // Ne retirer QUE l'éventuelle ancienne occurrence de CE même bloc et les sauts de ligne vides entre blocs
+        $filtered_blocks = array_values(array_filter($existing_blocks, function ($block) use ($block_name) {
+            if (empty($block['blockName']) && trim($block['innerHTML'] ?? '') === '') {
+                return false;
+            }
+            return ($block['blockName'] ?? '') !== $block_name;
         }));
 
-        array_splice($filtered_blocks, $position, 0, [$new_block]);
+        $pos   = (int) $position;
+        $count = count($filtered_blocks);
+
+        // Support des positions négatives (-1 = tout à la fin après le dernier bloc)
+        if ($pos < 0) {
+            $target_index = max(0, $count + $pos + 1);
+        } else {
+            $target_index = min($pos, $count);
+        }
+
+        array_splice($filtered_blocks, $target_index, 0, [$new_block]);
 
         $updated_content = serialize_blocks($filtered_blocks);
 
@@ -254,6 +283,7 @@ class GEOOPT_Helper{
             'post_content' => wp_slash($updated_content),
         ]);
 
+        clean_post_cache($post->ID);
         $post->post_content = $updated_content;
     }
 
@@ -297,69 +327,140 @@ class GEOOPT_Helper{
         return $prompt;
     }
 
-    public static function get_clean_content($post) {
-
-        $post = get_post($post);
-
-        if (!$post || empty($post->post_content))
-            return '';
-
-        $summary_block = GEOOPT::get_option('summary_block_name');
-        $faq_block     = GEOOPT::get_option('faq_block_name');
-
-        $excluded_blocks = [$summary_block, $faq_block];
-
-        $blocks = parse_blocks($post->post_content);
-
-        $filtered_blocks = [];
-
-        foreach ($blocks as $block) {
-
-            $name = $block['blockName'] ?? '';
-
-            if ($name && in_array($name, $excluded_blocks, true))
-                continue;
-
-            $filtered_blocks[] = $block;
-        };
-
-        $filtered_html = '';
-        foreach ($filtered_blocks as $block)
-            $filtered_html .= render_block($block);
-
-        // 1. Décodage des entités HTML
-        $clean_text = html_entity_decode($filtered_html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        // 2. Élimination des balises HTML
-        $clean_text = wp_strip_all_tags($clean_text);
-
-        // 3. Normalisation des espaces invisibles et insécables (NBSP \u{00A0}, zéro-width, etc.) en espaces simples
-        $clean_text = preg_replace('/[\x{00A0}\x{200B}-\x{200D}\x{FEFF}]/u', ' ', $clean_text);
-
-        // 4. Nettoyage des artefacts textuels spécifiques (les "rn" collés ou "u2028")
-        $clean_text = preg_replace('/u2028/u', ' ', $clean_text);
-
-        // Supprime "rn" uniquement quand il est utilisé comme séparateur de saut de ligne corrompu
-        $clean_text = preg_replace('/(?<=\w)rn(?=\w)/u', ' ', $clean_text);
-
-        // 5. Normalisation des retours à la ligne (\r\n et \r -> \n)
-        $clean_text = str_replace(["\r\n", "\r"], "\n", $clean_text);
-
-        // 6. Nettoyage ligne par ligne : trim chaque ligne et élimination des lignes vides fantômes
-        $lines = explode("\n", $clean_text);
-        $cleaned_lines = [];
-        foreach ($lines as $line) {
-            // Remplace les tabulations et suites d'espaces par un seul espace
-            $line = preg_replace('/\s+/', ' ', $line);
-            $line = trim($line);
-
-            if ($line !== '') {
-                $cleaned_lines[] = $line;
-            }
+    /**
+     * Enregistre la consommation de tokens (entrée / sortie) et calcule le coût estimé en USD ($).
+     */
+    public static function record_token_usage(int $input_tokens, int $output_tokens, int $total_tokens = 0, string $model_id = ''): void
+    {
+        if ($total_tokens <= 0) {
+            $total_tokens = $input_tokens + $output_tokens;
+        }
+        if ($total_tokens <= 0) {
+            return;
         }
 
-        // 7. Reconstitution avec un saut de ligne simple entre chaque bloc d'information
-        return implode("\n\n", $cleaned_lines);
+        $prev_total  = (int) get_option('geoopt_total_tokens', 0);
+        $prev_input  = (int) get_option('geoopt_input_tokens', 0);
+        $prev_output = (int) get_option('geoopt_output_tokens', 0);
+        $prev_cost   = (float) get_option('geoopt_estimated_cost_usd', 0.0);
+
+        $rates = self::get_model_pricing_usd_per_million($model_id ?: (string) GEOOPT::get_option('model', ''));
+        $call_cost = (($input_tokens / 1_000_000) * $rates['input']) + (($output_tokens / 1_000_000) * $rates['output']);
+
+        update_option('geoopt_total_tokens', $prev_total + $total_tokens, false);
+        update_option('geoopt_input_tokens', $prev_input + $input_tokens, false);
+        update_option('geoopt_output_tokens', $prev_output + $output_tokens, false);
+        update_option('geoopt_estimated_cost_usd', round($prev_cost + $call_cost, 6), false);
+    }
+
+    /**
+     * Retourne les tarifs publics USD / 1M tokens selon le modèle configuré.
+     */
+    public static function get_model_pricing_usd_per_million(string $model_id): array
+    {
+        $m = strtolower($model_id);
+
+        if (str_contains($m, 'haiku')) {
+            return ['label' => 'Claude Haiku', 'input' => 1.00, 'output' => 5.00];
+        }
+        if (str_contains($m, 'opus')) {
+            return ['label' => 'Claude Opus', 'input' => 15.00, 'output' => 75.00];
+        }
+        if (str_contains($m, 'nova-lite')) {
+            return ['label' => 'Amazon Nova Lite', 'input' => 0.06, 'output' => 0.24];
+        }
+        if (str_contains($m, 'nova-pro')) {
+            return ['label' => 'Amazon Nova Pro', 'input' => 0.80, 'output' => 3.20];
+        }
+
+        // Défaut : Claude Sonnet (3.5 / 3.7 / 4.x) — $3 / 1M input, $15 / 1M output
+        return ['label' => 'Claude Sonnet', 'input' => 3.00, 'output' => 15.00];
+    }
+
+    /**
+     * Retourne les statistiques consolidées de consommation tokens & budget ($).
+     */
+    public static function get_token_usage_stats(): array
+    {
+        $total_tokens  = (int) get_option('geoopt_total_tokens', 0);
+        $input_tokens  = (int) get_option('geoopt_input_tokens', 0);
+        $output_tokens = (int) get_option('geoopt_output_tokens', 0);
+        $cost_usd      = (float) get_option('geoopt_estimated_cost_usd', 0.0);
+        $pricing       = self::get_model_pricing_usd_per_million((string) GEOOPT::get_option('model', ''));
+
+        // Rétrocompatibilité si des tokens ont été enregistrés avant la séparation input/output
+        if ($total_tokens > 0 && ($input_tokens + $output_tokens) === 0) {
+            $input_tokens  = (int) round($total_tokens * 0.85);
+            $output_tokens = $total_tokens - $input_tokens;
+            $cost_usd      = (($input_tokens / 1_000_000) * $pricing['input']) + (($output_tokens / 1_000_000) * $pricing['output']);
+        }
+
+        return [
+            'total_tokens'       => $total_tokens,
+            'input_tokens'       => $input_tokens,
+            'output_tokens'      => $output_tokens,
+            'estimated_cost_usd' => $cost_usd,
+            'model_label'        => $pricing['label'],
+        ];
+    }
+
+    /**
+     * Formate un nombre en écriture compacte lisible dans la toolbar (ex: 12 450 -> 12.5k, 1 250 000 -> 1.25M).
+     */
+    public static function format_compact_number(int $number): string
+    {
+        if ($number >= 1_000_000) {
+            return number_format($number / 1_000_000, 2, '.', '') . 'M';
+        }
+        if ($number >= 1_000) {
+            return number_format($number / 1_000, 1, '.', '') . 'k';
+        }
+        return (string) $number;
+    }
+
+    /**
+     * Génère le Markdown structuré et nettoyé d'un post pour l'envoi aux LLMs (Prompt principal, résumé, RAG).
+     * Exclut les blocs résumé/FAQ générés par le plugin ainsi que les éléments décoratifs/masqués.
+     */
+    public static function get_clean_markdown($post): string
+    {
+        $post = get_post($post);
+
+        if (!$post || empty($post->post_content)) {
+            return '';
+        }
+
+        $summary_block   = GEOOPT::get_option('summary_block_name');
+        $faq_block       = GEOOPT::get_option('faq_block_name');
+        $excluded_blocks = array_filter([$summary_block, $faq_block]);
+
+        $prev_post = $GLOBALS['post'] ?? null;
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        $blocks = parse_blocks($post->post_content);
+        $filtered_html = '';
+
+        foreach ($blocks as $block) {
+            $name = $block['blockName'] ?? '';
+            if ($name && in_array($name, $excluded_blocks, true)) {
+                continue;
+            }
+            $filtered_html .= render_block($block);
+        }
+
+        if ($prev_post instanceof \WP_Post) {
+            $GLOBALS['post'] = $prev_post;
+            setup_postdata($prev_post);
+        } else {
+            wp_reset_postdata();
+        }
+
+        return self::to_markdown($filtered_html);
+    }
+
+    public static function get_clean_content($post) {
+        return self::get_clean_markdown($post);
     }
 
     /**
@@ -413,23 +514,26 @@ class GEOOPT_Helper{
         $options = GEOOPT::get_option();
         $eval = self::get_geo_evaluation($post->ID);
 
-        if( $overwrite || !$eval['has_summary'] ){
+        $summary_pos = isset($options['summary_block_position']) ? (int) $options['summary_block_position'] : 1;
+        $faq_pos     = isset($options['faq_block_position']) ? (int) $options['faq_block_position'] : -1;
 
-            $summary[$options['acf_summary_field']??''] = GEOOPT_Helper::generate_html_list($data['summary']??'');
-            self::insert_block($post, $options['summary_block_name']??'', $summary, $options['summary_block_position']);
+        if( ($overwrite || !$eval['has_summary']) && !empty($data['summary']) ){
+
+            $summary[$options['acf_summary_field']??''] = GEOOPT_Helper::generate_html_list($data['summary']);
+            self::insert_block($post, $options['summary_block_name']??'', $summary, $summary_pos);
         }
 
-        if( $overwrite || !$eval['has_faq'] ){
+        if( ($overwrite || !$eval['has_faq']) && !empty($data['faq']) ){
 
             $repeater_name = $options['acf_faq_repeater_field']??'';
             $q_field_name = $options['acf_faq_q_field']??'';
             $a_field_name = $options['acf_faq_a_field']??'';
 
             $faq = [
-                $repeater_name => count($data['faq']??[]),
+                $repeater_name => count($data['faq']),
             ];
 
-            foreach ($data['faq']??[] as $index => $item) {
+            foreach ($data['faq'] as $index => $item) {
 
                 $q_val = sanitize_text_field($item['question'] ?? '');
                 $a_val = wp_kses_post(trim($item['answer'] ?? ''));
@@ -438,7 +542,7 @@ class GEOOPT_Helper{
                 $faq["{$repeater_name}_{$index}_{$a_field_name}"]  = $a_val;
             }
 
-            self::insert_block($post, $options['faq_block_name']??'', $faq, $options['faq_block_position']);
+            self::insert_block($post, $options['faq_block_name']??'', $faq, $faq_pos);
         }
     }
 
@@ -529,5 +633,173 @@ class GEOOPT_Helper{
         $markdown = html_entity_decode($markdown, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         return str_replace('<?xml encoding="utf-8" ?>', '', trim($markdown));
+    }
+
+    /**
+     * Génère le <libellé> S3 dérivé du titre selon la spec DSI :
+     * sans accents, minuscules, tout non-alphanumérique remplacé par "-", coupé à 60 caractères.
+     */
+    public static function build_s3_label(string $title): string
+    {
+        $decoded = html_entity_decode(wp_strip_all_tags($title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $ascii   = remove_accents($decoded);
+        $lower   = strtolower($ascii);
+        $slug    = preg_replace('/[^a-z0-9]+/', '-', $lower);
+        $slug    = trim((string) $slug, '-');
+        $slug    = substr($slug, 0, 60);
+        $slug    = rtrim($slug, '-');
+
+        return $slug !== '' ? $slug : 'page';
+    }
+
+    /**
+     * Récupère le code langue ISO 639-1 en minuscules (WPML -> Polylang -> postmeta -> locale WP)
+     */
+    public static function get_post_language(int $post_id = 0): string
+    {
+        $lang = '';
+
+        // 1. WPML
+        if ($post_id > 0 && has_filter('wpml_post_language_details')) {
+            $details = apply_filters('wpml_post_language_details', null, $post_id);
+            if (is_array($details) && !empty($details['language_code'])) {
+                $lang = $details['language_code'];
+            }
+        }
+
+        // 2. Polylang
+        if ($lang === '' && $post_id > 0 && function_exists('pll_get_post_language')) {
+            $pll = pll_get_post_language($post_id, 'slug');
+            if (!empty($pll)) {
+                $lang = $pll;
+            }
+        }
+
+        // 3. Fallback locale WordPress
+        if ($lang === '') {
+            $locale = get_locale();
+            $lang   = explode('_', str_replace('-', '_', $locale))[0] ?? 'fr';
+        }
+
+        return strtolower(substr(trim($lang), 0, 2)) ?: 'fr';
+    }
+
+    /**
+     * Permet de forcer optionnellement le domaine de prod sur un env de dev/staging
+     * (pour que le filtre url != page_courante et les métadonnées S3 restent cohérents)
+     */
+    public static function normalize_prod_url(string $url): string
+    {
+        $prod_host = trim((string) GEOOPT::get_option('prod_host', ''));
+        if ($prod_host !== '') {
+            $current_host = wp_parse_url(home_url(), PHP_URL_HOST);
+            if ($current_host && $current_host !== $prod_host) {
+                $prod_host = preg_replace('#^https?://#', '', rtrim($prod_host, '/'));
+                $url       = str_replace($current_host, $prod_host, $url);
+            }
+        }
+        return $url;
+    }
+
+    /**
+     * Construit le contenu exact du fichier .txt attendu par la Knowledge Base S3 :
+     * <titre>
+     * <ligne vide>
+     * Excerpt: <extrait si la page en a un>
+     * <texte de la page, à plat sur une ligne, sans HTML ni entités>
+     */
+    public static function build_kb_flat_txt(\WP_Post $post): array
+    {
+        $title = trim(preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags(get_the_title($post)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        // Excerpt : uniquement si la page possède explicitement un extrait (post_excerpt)
+        $raw_excerpt = trim((string) $post->post_excerpt);
+        $excerpt     = '';
+        if ($raw_excerpt !== '') {
+            $excerpt = html_entity_decode(wp_strip_all_tags($raw_excerpt), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $excerpt = trim(preg_replace('/\s+/u', ' ', $excerpt));
+        }
+
+        // Rendu des blocs éditoriaux (en excluant les blocs IA non validés)
+        $eval          = self::get_geo_evaluation($post->ID);
+        $needs_review  = !empty($eval['needs_review']);
+        $summary_block = GEOOPT::get_option('summary_block_name', '');
+        $faq_block     = GEOOPT::get_option('faq_block_name', '');
+
+        $prev_post = $GLOBALS['post'] ?? null;
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        $blocks = parse_blocks($post->post_content);
+        $html   = '';
+        foreach ($blocks as $block) {
+            $name = $block['blockName'] ?? '';
+            if ($needs_review && $name && in_array($name, [$summary_block, $faq_block], true)) {
+                continue;
+            }
+            $html .= render_block($block);
+        }
+
+        if ($prev_post instanceof \WP_Post) {
+            $GLOBALS['post'] = $prev_post;
+            setup_postdata($prev_post);
+        } else {
+            wp_reset_postdata();
+        }
+
+        // Nettoyage DOM préalable pour retirer <script>, <style>, <svg>, <nav>, data-llm-ignore, sr-only...
+        $flat_body = '';
+        if (trim($html) !== '') {
+            $dom = new \DOMDocument();
+            libxml_use_internal_errors(true);
+            $dom->loadHTML('<?xml encoding="utf-8" ?><div>' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+            libxml_clear_errors();
+
+            $xpath = new \DOMXPath($dom);
+            $nodes = $xpath->query(
+                '//script | //style | //svg | //form | //dialog | //nav | //picture | //iframe | //noscript | ' .
+                '//*[@aria-hidden="true"] | //*[@hidden] | //*[@inert] | //*[@data-llm-ignore] | //*[@data-nosnippet] | ' .
+                '//*[contains(concat(" ", normalize-space(@class), " "), " sr-only ")] | ' .
+                '//*[contains(concat(" ", normalize-space(@class), " "), " llm-ignore ")] | ' .
+                '//*[contains(concat(" ", normalize-space(@class), " "), " no-index ")] | ' .
+                '//*[contains(concat(" ", normalize-space(@class), " "), " screen-reader-text ")]'
+            );
+            foreach ($nodes as $node) {
+                $node->parentNode?->removeChild($node);
+            }
+
+            // Insérer un espace avant la fermeture des blocs pour éviter que deux mots se collent lors de la mise à plat
+            foreach ($xpath->query('//p | //div | //li | //h1 | //h2 | //h3 | //h4 | //h5 | //h6 | //br | //tr | //td | //th | //section | //article | //time') as $el) {
+                $el->appendChild($dom->createTextNode(' '));
+            }
+
+            $clean_html = $dom->saveHTML();
+            // Double décodage pour éliminer même les entités doublement encodées (&amp;rsquo; -> ’)
+            $text = wp_strip_all_tags($clean_html);
+            $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $text = wp_strip_all_tags($text); // Sécurité si une balise était encodée en &lt;div&gt;
+
+            // Nettoyage des espaces insécables / caractères invisibles et mise à plat stricte sur UNE seule ligne
+            $text      = preg_replace('/[\x{00A0}\x{200B}-\x{200D}\x{FEFF}]/u', ' ', $text);
+            $flat_body = trim(preg_replace('/\s+/u', ' ', $text));
+        }
+
+        if ($flat_body === '' && $excerpt === '') {
+            return ['title' => $title, 'txt' => ''];
+        }
+
+        $lines   = [];
+        $lines[] = $title;
+        $lines[] = '';
+        if ($excerpt !== '') {
+            $lines[] = 'Excerpt: ' . $excerpt;
+        }
+        $lines[] = $flat_body;
+
+        return [
+            'title' => $title,
+            'txt'   => implode("\n", $lines),
+        ];
     }
 }

@@ -20,13 +20,13 @@ class GEOOPT_LLMSTXT{
 
         add_action('template_redirect', [$this, 'render_llmstxt'], 1);
 
-        register_activation_hook(__FILE__, function () {
+        register_activation_hook(GEOOPT_FILE, function () {
 
             $this->register_llmstxt_route();
             flush_rewrite_rules();
         });
 
-        register_deactivation_hook(__FILE__, function () {
+        register_deactivation_hook(GEOOPT_FILE, function () {
             flush_rewrite_rules();
         });
     }
@@ -150,11 +150,6 @@ class GEOOPT_LLMSTXT{
 
             $lines[] = '';
         }
-
-        // Lien optionnel vers la version complète si vous l'exposez aussi
-        $lines[] = '## Optional';
-        $lines[] = '';
-        $lines[] = '- [Version intégrale (Markdown)](' . home_url('/llms-full.txt') . '): Corpus éditorial complet du site en un seul fichier.';
 
         return implode("\n", $lines) . "\n";
     }

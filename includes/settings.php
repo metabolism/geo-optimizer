@@ -63,7 +63,7 @@ class GEOOPT_Settings{
             <p style="color: #d63638; font-size: 12px; margin: 0;">
                 ⚠️ Aucun bloc ACF détecté sur ce site. Vérifiez qu'ils sont bien enregistrés via <code>acf_register_block_type()</code> ou <code>block.json</code>.
             </p>
-            <input type="text" id="geo_acf_summary_name" name="geoopt_settings[geo_opt_acf_summary_name]" value="<?php echo esc_attr($selected); ?>" class="geo-input" placeholder="ex: acf/resume">
+            <input type="text" id="geo_<?php echo esc_attr($name); ?>" name="geoopt_settings[<?php echo esc_attr($name); ?>]" value="<?php echo esc_attr($selected); ?>" class="geo-input" placeholder="ex: acf/resume">
         <?php endif;
     }
 
@@ -202,12 +202,25 @@ class GEOOPT_Settings{
                             </div>
 
                             <div class="geo-field-row">
-                                <label for="geo_ds_id"><?=__("Data Source Id (Custom)", 'geo-optimizer')?></label>
+                                <label for="geo_ds_id"><?=__("Data Source Id", 'geo-optimizer')?></label>
                                 <div class="geo-field-input">
-                                    <div class="geo-input-icon-wrapper">
-                                        <input type="text" id="geo_ds_id" name="geoopt_settings[ds_id]" value="<?php echo esc_attr($options['ds_id'] ?? ''); ?>" class="geo-input" placeholder="ex: ABCDEF1234">
-                                    </div>
-                                    <small><?=__("ID de la source de données de type <code>CUSTOM</code> dans votre Knowledge Base Bedrock.", 'geo-optimizer')?></small>
+                                    <input type="text" id="geo_ds_id" name="geoopt_settings[ds_id]" value="<?php echo esc_attr($options['ds_id'] ?? ''); ?>" placeholder="ex: XXXXXXXXXX" class="geo-input">
+                                </div>
+                            </div>
+
+                            <div class="geo-field-row">
+                                <label for="geo_s3_bucket"><?=__("Bucket S3 (Transit KB)", 'geo-optimizer')?></label>
+                                <div class="geo-field-input">
+                                    <input type="text" id="geo_s3_bucket" name="geoopt_settings[s3_bucket]" value="<?php echo esc_attr($options['s3_bucket'] ?? ''); ?>" placeholder="ex: my-rag-kb-bucket" class="geo-input">
+                                    <small><?=__("Préfixe verrouillé sur <code>pages/</code> conformément à la politique IAM.", 'geo-optimizer')?></small>
+                                </div>
+                            </div>
+
+                            <div class="geo-field-row">
+                                <label for="geo_prod_host"><?=__("Domaine de production (optionnel)", 'geo-optimizer')?></label>
+                                <div class="geo-field-input">
+                                    <input type="text" id="geo_prod_host" name="geoopt_settings[prod_host]" value="<?php echo esc_attr($options['prod_host'] ?? ''); ?>" placeholder="ex: www.example.com (utile uniquement en local/staging)" class="geo-input">
+                                    <small><?=__("Laissez vide en production. Permet de réécrire les URLs locales lors des tests.", 'geo-optimizer')?></small>
                                 </div>
                             </div>
 
@@ -293,7 +306,8 @@ class GEOOPT_Settings{
                             <div class="geo-field-row">
                                 <label for="geo_acf_summary_position">Position</label>
                                 <div class="geo-field-input">
-                                    <input type="number" min="0" id="geo_acf_summary_position" name="geoopt_settings[acf_summary_position]" value="<?php echo esc_attr($summary_block_position); ?>" class="geo-input">
+                                    <input type="number" min="-10" id="geo_acf_summary_position" name="geoopt_settings[acf_summary_position]" value="<?php echo esc_attr($summary_block_position); ?>" class="geo-input">
+                                    <small><code>0</code> = tout en haut (avant le Hero), <code>1</code> = sous le 1er bloc (sous le Hero), <code>-1</code> = tout en bas.</small>
                                 </div>
                             </div>
                         </div>
@@ -325,6 +339,7 @@ class GEOOPT_Settings{
                                 <label for="geo_acf_faq_position">Position</label>
                                 <div class="geo-field-input">
                                     <input type="number" min="-10" id="geo_acf_faq_position" name="geoopt_settings[acf_faq_position]" value="<?php echo esc_attr($faq_block_position); ?>" class="geo-input">
+                                    <small><code>-1</code> = tout à la fin de la page.</small>
                                 </div>
                             </div>
                         </div>
@@ -392,12 +407,19 @@ class GEOOPT_Settings{
         else
             $new_input['aws_secret_access_key'] = GEOOPT::get_option('aws_secret_access_key');
 
-        $new_input['ds_id'] = sanitize_text_field($input['ds_id'] ?? '');
         $new_input['kb_id'] = sanitize_text_field($input['kb_id']??'');
         $new_input['provider'] = sanitize_text_field('AWS Bedrock');
         $new_input['model'] = sanitize_text_field($input['model']??'');
         $new_input['style'] = sanitize_text_field($input['style']??'');
         $new_input['global_guidelines'] = sanitize_text_field($input['global_guidelines']??'');
+
+        $new_input['ds_id']     = sanitize_text_field($input['ds_id'] ?? '');
+        $new_input['s3_bucket'] = sanitize_text_field($input['s3_bucket'] ?? '');
+        $new_input['s3_prefix'] = 'pages/';
+        $new_input['prod_host'] = sanitize_text_field($input['prod_host'] ?? '');
+
+        $new_input['summary_block_position'] = intval($input['acf_summary_position'] ?? ($input['summary_block_position'] ?? 1));
+        $new_input['faq_block_position']     = intval($input['acf_faq_position'] ?? ($input['faq_block_position'] ?? -1));
 
         $new_input['summary_block_name'] = sanitize_text_field($input['summary_block_name']??'');
         $new_input['acf_summary_field'] = sanitize_text_field($input['acf_summary_field']??'');
@@ -406,11 +428,9 @@ class GEOOPT_Settings{
         $new_input['acf_faq_q_field'] = sanitize_text_field($input['acf_faq_q_field']??'');
         $new_input['acf_faq_a_field'] = sanitize_text_field($input['acf_faq_a_field']??'');
 
-        $new_input['summary_block_position'] = intval($input['summary_block_position']??1);
         $new_input['faq_count'] = intval($input['faq_count']??4);
-        $new_input['faq_block_position'] = intval($input['faq_block_position']??-1);
 
-        $new_input['post_types'] = $input['post_types']??[];
+        $new_input['post_types'] = array_values(array_map('sanitize_key', (array) ($input['post_types'] ?? [])));
 
         return $new_input;
     }

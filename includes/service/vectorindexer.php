@@ -4,37 +4,36 @@ if (!defined('ABSPATH')) exit;
 
 class GEOOPT_Vector_Indexer
 {
+    public const CRON_HOOK = 'geoopt_run_kb_ingestion_cron';
+
     private GEOOPT_Provider $provider;
 
     public function __construct()
     {
-        $this->provider = new GEOOPT_AWS_Provider();
+        $this->provider = GEOOPT::get_provider();
 
-        // Hooks temps réel sur le cycle de vie des posts
+        // Synchronisation S3 au fil de l'eau sur le cycle de vie WordPress
         add_action('save_post', [$this, 'on_save_post'], 30, 3);
         add_action('wp_trash_post', [$this, 'on_delete_post']);
         add_action('before_delete_post', [$this, 'on_delete_post']);
 
-        // Endpoints AJAX pour le Tool d'initialisation par batch
-        add_action('wp_ajax_geo_opt_vector_batch', [$this, 'ajax_index_batch']);
-        add_action('wp_ajax_geo_opt_vector_reset', [$this, 'ajax_reset_post_type']);
+        // Cron regroupé pour StartIngestionJob
+        add_action(self::CRON_HOOK, [$this, 'execute_scheduled_ingestion']);
 
-        // Commande WP-CLI : wp geoopt index
+        // Endpoints AJAX pour le back-office (Outils & Metabox)
+        add_action('wp_ajax_geo_opt_vector_batch', [$this, 'ajax_sync_s3_batch']);
+        add_action('wp_ajax_geo_opt_start_ingestion', [$this, 'ajax_start_ingestion']);
+        add_action('wp_ajax_geo_opt_ingestion_status', [$this, 'ajax_ingestion_status']);
+
+        // Commandes WP-CLI : wp geoopt sync-s3 [--force] & wp geoopt ingest
         if (defined('WP_CLI') && WP_CLI) {
-            \WP_CLI::add_command('geoopt index', [$this, 'cli_index_all']);
+            \WP_CLI::add_command('geoopt sync-s3', [$this, 'cli_sync_s3']);
+            \WP_CLI::add_command('geoopt ingest', [$this, 'cli_start_ingestion']);
         }
     }
 
     /**
-     * Identifiant unique du document dans la Vector DB (compatible multisite)
-     */
-    public static function get_doc_id(int $post_id): string
-    {
-        return sprintf('blog_%d_post_%d', get_current_blog_id(), $post_id);
-    }
-
-    /**
-     * Vérifie si le post doit être présent dans la Vector DB
+     * Vérifie si la page est publiée, publique et indexable (règle DSI)
      */
     public static function is_indexable(\WP_Post $post): bool
     {
@@ -42,144 +41,187 @@ class GEOOPT_Vector_Indexer
         if (!in_array($post->post_type, $allowed_types, true)) {
             return false;
         }
+
+        $pt_obj = get_post_type_object($post->post_type);
+        if (!$pt_obj || !$pt_obj->public) {
+            return false;
+        }
+
         if ($post->post_status !== 'publish' || !empty($post->post_password)) {
             return false;
         }
+
         if ((int) get_post_meta($post->ID, '_yoast_wpseo_meta-robots-noindex', true) === 1) {
             return false;
         }
+
         return true;
     }
 
     /**
-     * Génère le Markdown propre d'un WP_Post (en excluant les blocs IA non validés)
+     * Calcule le hash de référence d'un post (contenu .txt + métadonnées JSON)
      */
-    public static function build_post_markdown(\WP_Post $post): string
+    public static function compute_post_payload(\WP_Post $post): array
     {
-        if (empty($post->post_content)) {
-            return '';
-        }
+        $built = GEOOPT_Helper::build_kb_flat_txt($post);
+        $title = $built['title'];
+        $txt   = $built['txt'];
+        $url   = GEOOPT_Helper::normalize_prod_url(get_permalink($post));
+        $lang  = GEOOPT_Helper::get_post_language($post->ID);
+        $label = GEOOPT_Helper::build_s3_label($title);
 
-        $eval          = GEOOPT_Helper::get_geo_evaluation($post->ID);
-        $needs_review  = !empty($eval['needs_review']);
-        $summary_block = GEOOPT::get_option('summary_block_name', '');
-        $faq_block     = GEOOPT::get_option('faq_block_name', '');
+        $metadata = [
+            'language' => $lang,
+            'url'      => $url,
+            'title'    => $title,
+        ];
 
-        $blocks = parse_blocks($post->post_content);
-        $html   = '';
+        $hash = md5($label . '|' . wp_json_encode($metadata) . '|' . $txt);
 
-        foreach ($blocks as $block) {
-            $name = $block['blockName'] ?? '';
-            // Si les blocs IA sont en attente de validation, on ne les indexe pas dans la Vector DB
-            if ($needs_review && $name && in_array($name, [$summary_block, $faq_block], true)) {
-                continue;
-            }
-            $html .= render_block($block);
-        }
-
-        return GEOOPT_Helper::to_markdown($html);
+        return [
+            'label'    => $label,
+            'txt'      => $txt,
+            'metadata' => $metadata,
+            'hash'     => $hash,
+        ];
     }
 
     /**
-     * Indexe ou supprime un post dans la Vector DB
+     * Synchronise un post vers S3 (ou supprime ses 2 fichiers s'il n'est plus indexable).
+     * Planifie automatiquement un StartIngestionJob différé si S3 a été modifié.
      */
-    public function sync_post(int $post_id, bool $force = false): string
+    public function sync_post_to_s3(int $post_id, bool $force = false, bool $schedule_job = true): string
     {
         $post = get_post($post_id);
         if (!$post) {
             return 'skipped';
         }
 
-        // Si le post est dépublié, protégé ou passé en noindex -> on le retire de la Vector DB
         if (!self::is_indexable($post)) {
-            $this->remove_post($post_id);
-            return 'deleted';
+            $removed = $this->remove_post_from_s3($post_id, $schedule_job);
+            return $removed ? 'deleted' : 'skipped';
         }
 
-        $markdown = self::build_post_markdown($post);
-        if ($markdown === '') {
-            $this->remove_post($post_id);
+        $payload = self::compute_post_payload($post);
+        if ($payload['txt'] === '') {
             return 'empty';
         }
 
-        // Évite un appel API inutile au save_post si le Markdown + titre + URL n'ont pas bougé
-        $url          = get_permalink($post);
-        $title        = html_entity_decode(get_the_title($post), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $lang         = substr(get_locale(), 0, 2) ?: 'fr';
-        $content_hash = md5($title . '|' . $url . '|' . $markdown);
-
-        if (!$force && get_post_meta($post_id, '_geoopt_vector_hash', true) === $content_hash) {
-            return 'unchanged';
-        }
-
-        $full_document = "# {$title}\nURL: {$url}\n\n{$markdown}";
-
-        $this->provider->upsert_document(
-            self::get_doc_id($post_id),
-            $full_document,
-            [
-                'url'       => $url,
-                'title'     => $title,
-                'language'  => $lang,
-                'post_type' => $post->post_type,
-                'post_id'   => (string) $post_id,
-            ]
+        $s3_key = $this->provider->upsert_page(
+            $post_id,
+            $payload['label'],
+            $payload['txt'],
+            $payload['metadata']
         );
 
-        update_post_meta($post_id, '_geoopt_vector_hash', $content_hash);
+        update_post_meta($post_id, '_geoopt_s3_key', $s3_key);
         update_post_meta($post_id, '_geoopt_vector_synced_at', current_time('mysql'));
+
+        if ($schedule_job) {
+            self::schedule_ingestion_job();
+        } else {
+            update_option('geoopt_kb_dirty', 1, false);
+        }
 
         return 'indexed';
     }
 
     /**
-     * Retire un post de la Vector DB et nettoie ses metas
+     * Supprime les fichiers S3 d'un post et nettoie ses metas locales
      */
-    public function remove_post(int $post_id): void
+    public function remove_post_from_s3(int $post_id, bool $schedule_job = true): bool
     {
-        if (get_post_meta($post_id, '_geoopt_vector_synced_at', true)) {
+        $had_sync = (bool) get_post_meta($post_id, '_geoopt_vector_synced_at', true)
+            || (bool) get_post_meta($post_id, '_geoopt_s3_key', true);
+
+        $deleted_count = 0;
+        if ($had_sync) {
             try {
-                $this->provider->delete_document(self::get_doc_id($post_id));
+                $deleted_count = $this->provider->delete_page($post_id);
             } catch (\Throwable $e) {
-                error_log('[GEOOPT Vector Delete Error] Post #' . $post_id . ': ' . $e->getMessage());
+                error_log('[GEOOPT S3 Delete Error] Post #' . $post_id . ': ' . $e->getMessage());
             }
-            delete_post_meta($post_id, '_geoopt_vector_hash');
-            delete_post_meta($post_id, '_geoopt_vector_synced_at');
+        }
+
+        delete_post_meta($post_id, '_geoopt_vector_hash');
+        delete_post_meta($post_id, '_geoopt_s3_key');
+        delete_post_meta($post_id, '_geoopt_vector_synced_at');
+
+        if ($deleted_count > 0) {
+            if ($schedule_job) {
+                self::schedule_ingestion_job();
+            } else {
+                update_option('geoopt_kb_dirty', 1, false);
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Planifie un StartIngestionJob regroupé dans 5 minutes (évite d'appeler Bedrock à chaque sauvegarde)
+     */
+    public static function schedule_ingestion_job(int $delay = 300): void
+    {
+        update_option('geoopt_kb_dirty', 1, false);
+
+        if (!wp_next_scheduled(self::CRON_HOOK)) {
+            wp_schedule_single_event(time() + $delay, self::CRON_HOOK);
         }
     }
 
     /**
-     * Hook save_post
+     * Exécuté par WP-Cron : lance StartIngestionJob sur Bedrock ou replanifie si un job est déjà IN_PROGRESS
      */
+    public function execute_scheduled_ingestion(): void
+    {
+        if (!get_option('geoopt_kb_dirty')) {
+            return;
+        }
+
+        try {
+            $res = $this->provider->trigger_sync();
+
+            if (!empty($res['started'])) {
+                update_option('geoopt_kb_dirty', 0, false);
+                update_option('geoopt_last_ingestion_job', $res['job'], false);
+            } elseif (($res['reason'] ?? '') === 'already_running') {
+                // Un job tourne déjà sur Bedrock : on réessaie dans 3 minutes
+                wp_schedule_single_event(time() + 180, self::CRON_HOOK);
+            }
+        } catch (\Throwable $e) {
+            error_log('[GEOOPT Bedrock StartIngestionJob Error] ' . $e->getMessage());
+            wp_schedule_single_event(time() + 300, self::CRON_HOOK);
+        }
+    }
+
     public function on_save_post(int $post_id, \WP_Post $post, bool $update): void
     {
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
         if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) return;
-        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('ds_id'))) return;
+        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('s3_bucket'))) return;
 
         $allowed_types = GEOOPT::get_option('post_types', []);
         if (!in_array($post->post_type, $allowed_types, true)) return;
 
         try {
-            $this->sync_post($post_id, false);
+            $this->sync_post_to_s3($post_id, false, true);
         } catch (\Throwable $e) {
-            error_log('[GEOOPT Vector Sync Error] Post #' . $post_id . ': ' . $e->getMessage());
+            error_log('[GEOOPT S3 Sync Error] Post #' . $post_id . ': ' . $e->getMessage());
         }
     }
 
-    /**
-     * Hook corbeille / suppression
-     */
     public function on_delete_post(int $post_id): void
     {
-        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('ds_id'))) return;
-        $this->remove_post($post_id);
+        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('s3_bucket'))) return;
+        $this->remove_post_from_s3($post_id, true);
     }
 
     /**
-     * AJAX : Indexe un lot d'IDs envoyé par la page Outils
+     * AJAX : Dépose un lot de pages sur S3 (sans lancer le job entre chaque lot ! Le job est planifié à la fin)
      */
-    public function ajax_index_batch(): void
+    public function ajax_sync_s3_batch(): void
     {
         check_ajax_referer('geo-opt', 'nonce');
 
@@ -187,14 +229,15 @@ class GEOOPT_Vector_Indexer
             wp_send_json_error(['message' => 'Permission refusée.'], 403);
         }
 
-        $ids   = array_filter(array_map('intval', (array) ($_POST['ids'] ?? [])));
-        $force = !empty($_POST['force']);
+        $ids     = array_filter(array_map('intval', (array) ($_POST['ids'] ?? [])));
+        $force   = !empty($_POST['force']);
+        $is_last = !empty($_POST['is_last']);
 
-        $stats  = ['indexed' => 0, 'unchanged' => 0, 'skipped' => 0, 'errors' => []];
+        $stats = ['indexed' => 0, 'unchanged' => 0, 'deleted' => 0, 'skipped' => 0, 'errors' => []];
 
         foreach ($ids as $id) {
             try {
-                $status = $this->sync_post($id, $force);
+                $status = $this->sync_post_to_s3($id, $force, false);
                 if (isset($stats[$status])) {
                     $stats[$status]++;
                 } else {
@@ -205,47 +248,72 @@ class GEOOPT_Vector_Indexer
             }
         }
 
+        // Au dernier lot, si au moins un fichier S3 a été modifié, on planifie/déclenche la synchro KB
+        if ($is_last && get_option('geoopt_kb_dirty')) {
+            self::schedule_ingestion_job(60);
+        }
+
         wp_send_json_success($stats);
     }
 
     /**
-     * AJAX : Réinitialise les marqueurs de synchro d'un post_type pour forcer une ré-indexation
+     * AJAX : Lance immédiatement StartIngestionJob (si aucun job n'est IN_PROGRESS)
      */
-    public function ajax_reset_post_type(): void
+    public function ajax_start_ingestion(): void
     {
         check_ajax_referer('geo-opt', 'nonce');
 
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('edit_others_posts')) {
             wp_send_json_error(['message' => 'Permission refusée.'], 403);
         }
 
-        $post_type = sanitize_key($_POST['post_type'] ?? '');
-        $ids = get_posts([
-            'post_type'      => $post_type,
-            'post_status'    => 'any',
-            'posts_per_page' => -1,
-            'fields'         => 'ids',
-        ]);
-
-        foreach ($ids as $id) {
-            $this->remove_post((int) $id);
+        try {
+            $res = $this->provider->trigger_sync();
+            if (!empty($res['started'])) {
+                update_option('geoopt_kb_dirty', 0, false);
+                update_option('geoopt_last_ingestion_job', $res['job'], false);
+            }
+            wp_send_json_success($res);
+        } catch (\Throwable $e) {
+            wp_send_json_error(['message' => $e->getMessage()], 500);
         }
-
-        wp_send_json_success(['cleared' => count($ids)]);
     }
 
     /**
-     * WP-CLI : wp geoopt index [--force]
+     * AJAX : Récupère le statut en direct du dernier job Bedrock + compteur de documents indexés
      */
-    public function cli_index_all($args, $assoc_args): void
+    public function ajax_ingestion_status(): void
+    {
+        check_ajax_referer('geo-opt', 'nonce');
+
+        if (!current_user_can('edit_others_posts')) {
+            wp_send_json_error(['message' => 'Permission refusée.'], 403);
+        }
+
+        try {
+            $job       = $this->provider->get_sync_status();
+            $with_docs = !empty($_POST['count_docs']);
+            $doc_count = $with_docs ? $this->provider->count_indexed_documents() : null;
+
+            if ($job) {
+                update_option('geoopt_last_ingestion_job', $job, false);
+            }
+
+            wp_send_json_success([
+                'job'       => $job,
+                'kb_dirty'  => (bool) get_option('geoopt_kb_dirty'),
+                'next_cron' => wp_next_scheduled(self::CRON_HOOK) ?: null,
+                'doc_count' => $doc_count,
+            ]);
+        } catch (\Throwable $e) {
+            wp_send_json_error(['message' => $e->getMessage()], 500);
+        }
+    }
+
+    public function cli_sync_s3($args, $assoc_args): void
     {
         $force = isset($assoc_args['force']);
         $types = GEOOPT::get_option('post_types', []);
-
-        if (empty($types)) {
-            \WP_CLI::warning('Aucun post_type configuré dans Geo Optimizer.');
-            return;
-        }
 
         $ids = get_posts([
             'post_type'      => $types,
@@ -254,14 +322,13 @@ class GEOOPT_Vector_Indexer
             'fields'         => 'ids',
         ]);
 
-        $progress = \WP_CLI\Utils\make_progress_bar('Indexation Vector DB', count($ids));
-        $indexed  = 0;
+        $progress = \WP_CLI\Utils\make_progress_bar('Envoi S3 pages/', count($ids));
+        $changed  = 0;
 
         foreach ($ids as $id) {
             try {
-                $res = $this->sync_post((int) $id, $force);
-                if ($res === 'indexed') $indexed++;
-                usleep(100000); // 100ms anti-throttling AWS
+                $res = $this->sync_post_to_s3((int) $id, $force, false);
+                if ($res === 'indexed') $changed++;
             } catch (\Throwable $e) {
                 \WP_CLI::warning("Erreur Post #{$id} : " . $e->getMessage());
             }
@@ -269,7 +336,21 @@ class GEOOPT_Vector_Indexer
         }
 
         $progress->finish();
-        \WP_CLI::success("{$indexed} contenus poussés dans la Vector DB.");
+        if ($changed > 0) {
+            self::schedule_ingestion_job(30);
+        }
+        \WP_CLI::success("{$changed} pages mises à jour sur S3.");
+    }
+
+    public function cli_start_ingestion(): void
+    {
+        $res = $this->provider->trigger_sync();
+        if (!empty($res['started'])) {
+            update_option('geoopt_kb_dirty', 0, false);
+            \WP_CLI::success('Ingestion Job démarré : ' . ($res['job']['id'] ?? ''));
+        } else {
+            \WP_CLI::warning('Un Ingestion Job est déjà en cours (' . ($res['job']['status'] ?? '') . ').');
+        }
     }
 }
 

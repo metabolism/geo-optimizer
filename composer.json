@@ -19,7 +19,9 @@
     "aws/aws-sdk-php": [
       "Bedrock",
       "BedrockRuntime",
-      "BedrockAgentRuntime"
+      "BedrockAgentRuntime",
+      "BedrockAgent",
+      "S3"
     ]
   },
   "require": {

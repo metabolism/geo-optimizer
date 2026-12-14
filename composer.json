@@ -21,10 +21,7 @@
   "autoload": {
     "psr-4": {
       "GeoOptimizer\\": "src/"
-    },
-    "files": [
-      "src/functions.php"
-    ]
+    }
   },
   "extra": {
     "branch-alias": {

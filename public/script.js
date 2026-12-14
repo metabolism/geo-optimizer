@@ -1,5 +1,112 @@
 (function ($) {
 
+	function formatMarkdown(rawText) {
+		// 1. Échappement HTML strict (pour afficher les <img ...> et <b> cités par l'IA sans les exécuter)
+		const escaped = $('<div>').text(rawText).html();
+
+		// 2. Formatage inline : `code` et **gras**
+		const formatInline = (str) => str
+			.replace(/`([^`]+)`/g, '<code class="geo-audit-code">$1</code>')
+			.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+		const lines = escaped.split(/\r?\n/);
+		let html = '';
+		let inList = false;
+
+		lines.forEach((line) => {
+			const trimmed = line.trim();
+			if (!trimmed) return;
+
+			if (trimmed.startsWith('- ')) {
+				if (!inList) {
+					html += '<ul class="geo-audit-list">';
+					inList = true;
+				}
+				html += '<li class="geo-audit-item">' + formatInline(trimmed.slice(2)) + '</li>';
+			} else {
+				if (inList) {
+					html += '</ul>';
+					inList = false;
+				}
+				html += '<div class="geo-audit-section">' + formatInline(trimmed) + '</div>';
+			}
+		});
+
+		if (inList) html += '</ul>';
+		return html;
+	}
+
+	function handleCopyButtons() {
+		$(document).on('click', '.js-geo-copy-target', function (e) {
+			e.preventDefault();
+			const $btn = $(this);
+			const targetId = $btn.data('target');
+			const defaultLabel = $btn.data('label') || 'Copier';
+			const el = document.getElementById(targetId);
+
+			if (!el) return;
+
+			el.select();
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(el.value);
+			} else {
+				document.execCommand('copy');
+			}
+
+			$btn.text('Copié !');
+			setTimeout(() => $btn.text(defaultLabel), 2000);
+		});
+	}
+
+	function checkCode() {
+		$(document).on('click', '.js-geo-close-audit', function (e) {
+			e.preventDefault();
+			$('#geo-audit-exports-result').slideUp(150);
+		});
+
+		$(document).on('click', '#btn-geo-audit-exports', function (e) {
+			e.preventDefault();
+			const $btn = $(this);
+			const originalLabel = $btn.data('orig-label') || $btn.text().trim();
+			$btn.data('orig-label', originalLabel);
+
+			const postId = $btn.data('post-id') || geo_optimizer.post_id || $('#post_ID').val();
+			const $box = $('#geo-audit-exports-result');
+
+			$btn.prop('disabled', true).text('⏳ Audit IA en cours...');
+			$box.show().html('<em>Analyse comparative HTML / Markdown en cours...</em>');
+
+			$.post(geo_optimizer.ajax_url, {
+				action: 'geo_opt_validate_exports',
+				nonce: geo_optimizer.nonce,
+				post_id: postId
+			}, function (res) {
+				$btn.prop('disabled', false).text(originalLabel);
+				if (res.success && res.data.report) {
+					$box.html(
+						'<div class="geo-audit-header">'
+						+ '<strong class="geo-audit-title">📋 Résultat de l’audit HTML / Markdown</strong>'
+						+ '<button type="button" class="button-link geo-audit-close js-geo-close-audit">✕ Fermer</button>'
+						+ '</div>'
+						+ formatMarkdown(res.data.report)
+					);
+				} else {
+					const err = (res.data && res.data.message) || 'Erreur lors de l’audit.';
+					$box.html('<span class="geo-text-danger">⚠️ ' + $('<div>').text(err).html() + '</span>');
+				}
+			}).fail(function () {
+				$btn.prop('disabled', false).text(originalLabel);
+				$box.html('<span class="geo-text-danger">⚠️ Erreur réseau lors de l’audit.</span>');
+			});
+		});
+	}
+
+	function setProgressWidth($bar, percent) {
+		if ($bar.length && $bar[0]) {
+			$bar[0].style.setProperty('--geo-progress', percent + '%');
+		}
+	}
+
 	function handleVectorSync() {
 
 		$(document).on('click', '#btn-geo-sync-single', function (e) {
@@ -43,7 +150,7 @@
 
 			const ids = $(this).data('ids') || [];
 			const force = $(this).data('force') ? 1 : 0;
-			const needConfirm = $(this).data('confirm') ? true : false;
+			const needConfirm = !!$(this).data('confirm');
 
 			if (!ids.length) return;
 
@@ -52,8 +159,10 @@
 			}
 
 			$('.js-geo-vector-sync').prop('disabled', true);
-			$('#geo-vector-progress-box').show();
-			const $bar = $('#geo-vector-progress-bar').css('width', '0%');
+			$('#geo-vector-progress-box').addClass('is-visible');
+			const $bar = $('#geo-vector-progress-bar').removeClass('is-danger');
+			setProgressWidth($bar, 0);
+
 			const $counter = $('#geo-vector-progress-counter');
 			const $label = $('#geo-vector-progress-label').text('Synchronisation S3 en cours...');
 			const $errors = $('#geo-vector-progress-errors').empty();
@@ -93,7 +202,7 @@
 				}
 
 				processed += batch.length;
-				$bar.css('width', Math.min(100, Math.round((processed / ids.length) * 100)) + '%');
+				setProgressWidth($bar, Math.min(100, Math.round((processed / ids.length) * 100)));
 				$counter.text(processed + ' / ' + ids.length + ' (' + totalIndexed + ' envoyées sur S3)');
 			}
 
@@ -116,30 +225,29 @@
 				}
 				const job = res.data.job;
 				if (job) {
-					const failColor = job.failed > 0 ? '#d63638' : '#00a32a';
-					let html = '<strong>Dernier Job (<code>' + job.id + '</code>) :</strong> '
-						+ 'Statut <code>' + job.status + '</code> — '
-						+ 'Scannés : ' + job.scanned + ' | '
-						+ 'Nouveaux : ' + job.indexed_new + ' | '
-						+ 'Modifiés : ' + job.indexed_modified + ' | '
-						+ 'Supprimés : ' + job.deleted + ' | '
-						+ '<strong style="color:' + failColor + ';">En échec : ' + job.failed + '</strong>';
+					const failClass = job.failed > 0 ? 'geo-text-danger' : 'geo-text-success';
+					let html = '<strong>Dernier Job (<code>' + $('<div>').text(job.id).html() + '</code>) :</strong> '
+						+ 'Statut <code>' + $('<div>').text(job.status).html() + '</code> — '
+						+ 'Scannés : ' + Number(job.scanned) + ' | '
+						+ 'Nouveaux : ' + Number(job.indexed_new) + ' | '
+						+ 'Modifiés : ' + Number(job.indexed_modified) + ' | '
+						+ 'Supprimés : ' + Number(job.deleted) + ' | '
+						+ '<strong class="' + failClass + '">En échec : ' + Number(job.failed) + '</strong>';
 
 					if (job.failed > 0) {
-						html += '<div style="color:#d63638; margin-top:6px;">⚠️ Attention : ' + job.failed + ' document(s) en échec malgré la fin du job. Vérifiez les logs Bedrock.</div>';
+						html += '<div class="geo-job-error-note">⚠️ Attention : ' + Number(job.failed) + ' document(s) en échec malgré la fin du job. Vérifiez les logs Bedrock.</div>';
 					}
 					if (job.failure_reasons && job.failure_reasons.length) {
-						html += '<div style="color:#d63638; margin-top:4px;">' + job.failure_reasons.join(' / ') + '</div>';
+						html += '<div class="geo-job-error-reasons">' + $('<div>').text(job.failure_reasons.join(' / ')).html() + '</div>';
 					}
 					$('#geo-job-details').html(html);
 
-					// Polling auto toutes les 10s tant que le job est IN_PROGRESS ou STARTING
 					if (job.status === 'IN_PROGRESS' || job.status === 'STARTING') {
 						setTimeout(() => refreshIngestionStatus(false), 10000);
 					}
 				}
 				if (res.data.doc_count !== null && res.data.doc_count !== undefined) {
-					$('#geo-kb-doc-counter').html('📊 Total actuellement indexé dans la Knowledge Base : <strong>' + res.data.doc_count + ' documents</strong>.');
+					$('#geo-kb-doc-counter').html('📊 Total actuellement indexé dans la Knowledge Base : <strong>' + Number(res.data.doc_count) + ' documents</strong>.');
 				}
 			});
 		}
@@ -178,8 +286,10 @@
 			}
 
 			$('.js-geo-vector-sync, #btn-geo-vector-purge, #btn-geo-trigger-ingestion').prop('disabled', true);
-			$('#geo-vector-progress-box').show();
-			const $bar = $('#geo-vector-progress-bar').css({ width: '20%', background: '#d63638' });
+			$('#geo-vector-progress-box').addClass('is-visible');
+			const $bar = $('#geo-vector-progress-bar').addClass('is-danger');
+			setProgressWidth($bar, 20);
+
 			const $counter = $('#geo-vector-progress-counter').text('0 fichier supprimé');
 			const $label = $('#geo-vector-progress-label').text('Suppression des fichiers S3 en cours...');
 			const $errors = $('#geo-vector-progress-errors').empty();
@@ -208,7 +318,7 @@
 					totalDeleted += (res.data.deleted || 0);
 					nextToken = res.data.next_token || '';
 					$counter.text(totalDeleted + ' fichiers S3 supprimés');
-					$bar.css('width', nextToken ? '65%' : '100%');
+					setProgressWidth($bar, nextToken ? 65 : 100);
 				} catch (xhr) {
 					const msg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) || 'Erreur réseau lors de la purge.';
 					$errors.append($('<div>').text('⚠️ ' + msg));
@@ -228,9 +338,7 @@
 	function checkConnection() {
 
 		const $statusBadge = $('#geo-llm-status-badge.is-checking');
-
-		if ( !$statusBadge.length )
-			return;
+		if (!$statusBadge.length) return;
 
 		$.ajax({
 			url: geo_optimizer.ajax_url,
@@ -246,14 +354,14 @@
 						.removeClass('is-checking is-error is-warning')
 						.addClass('is-configured')
 						.attr('title', response.data.message || 'Connexion active')
-						.html('Connecté à '+response.data.provider);
+						.text('Connecté à ' + response.data.provider);
 				} else {
 					const errMsg = (response.data && response.data.message) ? response.data.message : 'Échec de connexion';
 					$statusBadge
 						.removeClass('is-checking is-configured')
 						.addClass('is-error')
 						.attr('title', errMsg)
-						.html('Erreur Provider');
+						.text('Erreur Provider');
 				}
 			},
 			error: function (xhr, status, error) {
@@ -261,16 +369,13 @@
 					.removeClass('is-checking is-configured')
 					.addClass('is-error')
 					.attr('title', 'Erreur réseau ou réponse invalide : ' + error)
-					.html('Erreur réseau');
+					.text('Erreur réseau');
 			}
 		});
 	}
 
 	function handleGeneration() {
 
-		/* ==========================================================================
-           1. SÉLECTIONS D'ÉLÉMENTS DU DOM (METABOX)
-           ========================================================================== */
 		const $btnGenerate       = $('#btn-geo-trigger-generation');
 		const $spinner           = $('#geo-generation-spinner');
 		const $customPrompt      = $('#geo_custom_prompt');
@@ -278,17 +383,11 @@
 		const $rewriteBlocs      = $('#geo_update_rewrite_blocs');
 		const $btnValidateReview = $('#btn-geo-validate-review');
 
-		// Sécurité : Vérifier que l'objet global geoOptData est bien injecté
-		if (typeof geo_optimizer === 'undefined')
-			return;
+		if (typeof geo_optimizer === 'undefined') return;
 
-		/* ==========================================================================
-	   2. DÉCLENCHEMENT DE LA GÉNÉRATION (RAG / BEDROCK)
-	   ========================================================================== */
 		$btnGenerate.on('click', function (e) {
 			e.preventDefault();
 
-			// Récupération de l'ID du post (soit via geoOptData, soit via le champ natif WP)
 			const postId = geo_optimizer.post_id || $('#post_ID').val();
 			const customInstruction = $customPrompt.val() ? $customPrompt.val().trim() : '';
 
@@ -297,9 +396,8 @@
 				return;
 			}
 
-			// UI : Passage en état chargement
 			$btnGenerate.prop('disabled', true);
-			$spinner.show();
+			$spinner.addClass('is-visible');
 
 			$.ajax({
 				url: geo_optimizer.ajax_url,
@@ -315,7 +413,7 @@
 				},
 				success: function (response) {
 					$btnGenerate.prop('disabled', false);
-					$spinner.hide();
+					$spinner.removeClass('is-visible');
 
 					if (response.success) {
 						window.location.reload();
@@ -328,9 +426,9 @@
 				},
 				error: function (xhr, status, error) {
 					$btnGenerate.prop('disabled', false);
-					$spinner.hide();
+					$spinner.removeClass('is-visible');
 
-					const errMsg = (xhr.responseJSON && xhr.responseJSON.data.message)
+					const errMsg = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message)
 						? xhr.responseJSON.data.message
 						: (error || 'Erreur inconnue lors de la génération.');
 
@@ -340,10 +438,8 @@
 		});
 
 		$btnValidateReview.on('click', function (e) {
-
 			e.preventDefault();
 
-			// Récupération de l'ID du post (soit via geoOptData, soit via le champ natif WP)
 			const postId = geo_optimizer.post_id || $('#post_ID').val();
 
 			if (!postId) {
@@ -351,9 +447,8 @@
 				return;
 			}
 
-			// UI : Passage en état chargement
 			$btnValidateReview.prop('disabled', true).addClass('updating-message');
-			$spinner.show();
+			$spinner.addClass('is-visible');
 
 			$.ajax({
 				url: geo_optimizer.ajax_url,
@@ -365,29 +460,28 @@
 					post_id: postId
 				},
 				success: function (response) {
-
 					$btnValidateReview.prop('disabled', false).removeClass('updating-message');
-					$spinner.hide();
+					$spinner.removeClass('is-visible');
 
 					if (response.success) {
 						window.location.reload();
 					} else {
 						const errMsg = (response.data && response.data.message)
 							? response.data.message
-							: (response.data || 'Erreur inconnue lors de la génération.');
-						alert('Échec de la génération : ' + errMsg);
+							: (response.data || 'Erreur inconnue lors de la validation.');
+						alert('Échec de la validation : ' + errMsg);
 					}
 				},
 				error: function (xhr, status, error) {
 					$btnValidateReview.prop('disabled', false).removeClass('updating-message');
-					$spinner.hide();
+					$spinner.removeClass('is-visible');
 					alert('Erreur réseau ou réponse serveur invalide : ' + error);
 				}
 			});
 		});
 	}
 
-	function handleBlockClick(){
+	function handleBlockClick() {
 
 		$(document).on('click', '[data-target-block]', function (e) {
 			e.preventDefault();
@@ -404,7 +498,6 @@
 			const { getBlocks } = wp.data.select('core/block-editor');
 			const { selectBlock } = wp.data.dispatch('core/block-editor');
 
-			// Recherche récursive du bloc dans l'arbre Gutenberg
 			function findTargetClientId(blocks) {
 				for (let i = 0; i < blocks.length; i++) {
 					if (blocks[i].name === targetBlockName) {
@@ -421,10 +514,8 @@
 			const targetClientId = findTargetClientId(getBlocks());
 
 			if (targetClientId) {
-				// 1. Sélectionne le bloc dans Gutenberg (affiche son interface et sa toolbar)
 				selectBlock(targetClientId);
 
-				// 2. Défilement fluide jusqu'à l'élément dans l'éditeur
 				setTimeout(function () {
 					const blockElement = document.getElementById('block-' + targetClientId);
 					if (blockElement) {
@@ -440,8 +531,9 @@
 		});
 	}
 
-	$(document).ready(function() {
-
+	$(document).ready(function () {
+		handleCopyButtons();
+		checkCode();
 		checkConnection();
 		handleGeneration();
 		handleBlockClick();

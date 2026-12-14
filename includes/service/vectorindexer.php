@@ -34,6 +34,15 @@ class GEOOPT_Vector_Indexer
     }
 
     /**
+     * Liste des post_types éligibles à l'indexation VectorDB (par défaut tous les contenus publics visibles).
+     */
+    public static function get_indexable_post_types(): array
+    {
+        $types = GEOOPT_Helper::get_viewable_post_types();
+        return (array) apply_filters('geoopt_indexable_post_types', $types);
+    }
+
+    /**
      * AJAX : Vide tous les fichiers du stockage distant, réinitialise les metas WP
      * et lance immédiatement la synchronisation de la Knowledge Base pour vider l'index.
      */
@@ -50,7 +59,6 @@ class GEOOPT_Vector_Indexer
         try {
             $result = $this->provider->purge_all_pages($next_token ?: null);
 
-            // Dernier lot terminé : on nettoie les postmeta WP et on lance StartIngestionJob
             if (empty($result['next_token'])) {
                 delete_post_meta_by_key('_geoopt_vector_hash');
                 delete_post_meta_by_key('_geoopt_s3_key');
@@ -73,17 +81,20 @@ class GEOOPT_Vector_Indexer
     }
 
     /**
-     * Vérifie si la page est publiée, publique et indexable (règle DSI)
+     * Vérifie si le contenu est publié, public, visible en front et indexable (non protégé, non noindex).
      */
     public static function is_indexable(\WP_Post $post): bool
     {
-        $allowed_types = GEOOPT::get_option('post_types', []);
-        if (!in_array($post->post_type, $allowed_types, true)) {
+        if ($post->post_type === 'attachment') {
             return false;
         }
 
         $pt_obj = get_post_type_object($post->post_type);
         if (!$pt_obj || !$pt_obj->public) {
+            return false;
+        }
+
+        if (function_exists('is_post_type_viewable') && !is_post_type_viewable($pt_obj)) {
             return false;
         }
 
@@ -106,7 +117,7 @@ class GEOOPT_Vector_Indexer
         $built = GEOOPT_Helper::build_kb_flat_txt($post);
         $title = $built['title'];
         $txt   = $built['txt'];
-        $url   = GEOOPT_Helper::normalize_prod_url(get_permalink($post));
+        $url   = GEOOPT_Helper::normalize_prod_url((string) get_permalink($post));
         $lang  = GEOOPT_Helper::get_post_language($post->ID);
         $label = GEOOPT_Helper::build_s3_label($title);
 
@@ -128,7 +139,7 @@ class GEOOPT_Vector_Indexer
 
     /**
      * Synchronise un post vers S3 (ou supprime ses 2 fichiers s'il n'est plus indexable).
-     * Planifie automatiquement un StartIngestionJob différé si S3 a été modifié.
+     * Ignore l'envoi S3 si le hash du contenu/métadonnées n'a pas changé (sauf si $force = true).
      */
     public function sync_post_to_s3(int $post_id, bool $force = false, bool $schedule_job = true): string
     {
@@ -147,6 +158,13 @@ class GEOOPT_Vector_Indexer
             return 'empty';
         }
 
+        $old_hash   = (string) get_post_meta($post_id, '_geoopt_vector_hash', true);
+        $old_synced = (string) get_post_meta($post_id, '_geoopt_vector_synced_at', true);
+
+        if (!$force && $old_hash !== '' && $old_hash === $payload['hash'] && $old_synced !== '') {
+            return 'unchanged';
+        }
+
         $s3_key = $this->provider->upsert_page(
             $post_id,
             $payload['label'],
@@ -154,6 +172,7 @@ class GEOOPT_Vector_Indexer
             $payload['metadata']
         );
 
+        update_post_meta($post_id, '_geoopt_vector_hash', $payload['hash']);
         update_post_meta($post_id, '_geoopt_s3_key', $s3_key);
         update_post_meta($post_id, '_geoopt_vector_synced_at', current_time('mysql'));
 
@@ -199,9 +218,6 @@ class GEOOPT_Vector_Indexer
         return false;
     }
 
-    /**
-     * Planifie un StartIngestionJob regroupé dans 5 minutes (évite d'appeler Bedrock à chaque sauvegarde)
-     */
     public static function schedule_ingestion_job(int $delay = 300): void
     {
         update_option('geoopt_kb_dirty', 1, false);
@@ -211,9 +227,6 @@ class GEOOPT_Vector_Indexer
         }
     }
 
-    /**
-     * Exécuté par WP-Cron : lance StartIngestionJob sur Bedrock ou replanifie si un job est déjà IN_PROGRESS
-     */
     public function execute_scheduled_ingestion(): void
     {
         if (!get_option('geoopt_kb_dirty')) {
@@ -227,7 +240,6 @@ class GEOOPT_Vector_Indexer
                 update_option('geoopt_kb_dirty', 0, false);
                 update_option('geoopt_last_ingestion_job', $res['job'], false);
             } elseif (($res['reason'] ?? '') === 'already_running') {
-                // Un job tourne déjà sur Bedrock : on réessaie dans 3 minutes
                 wp_schedule_single_event(time() + 180, self::CRON_HOOK);
             }
         } catch (\Throwable $e) {
@@ -242,7 +254,7 @@ class GEOOPT_Vector_Indexer
         if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) return;
         if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('s3_bucket'))) return;
 
-        $allowed_types = GEOOPT::get_option('post_types', []);
+        $allowed_types = self::get_indexable_post_types();
         if (!in_array($post->post_type, $allowed_types, true)) return;
 
         try {
@@ -258,9 +270,6 @@ class GEOOPT_Vector_Indexer
         $this->remove_post_from_s3($post_id, true);
     }
 
-    /**
-     * AJAX : Dépose un lot de pages sur S3 (sans lancer le job entre chaque lot ! Le job est planifié à la fin)
-     */
     public function ajax_sync_s3_batch(): void
     {
         check_ajax_referer('geo-opt', 'nonce');
@@ -288,7 +297,6 @@ class GEOOPT_Vector_Indexer
             }
         }
 
-        // Au dernier lot, si au moins un fichier S3 a été modifié, on planifie/déclenche la synchro KB
         if ($is_last && get_option('geoopt_kb_dirty')) {
             self::schedule_ingestion_job(60);
         }
@@ -296,9 +304,6 @@ class GEOOPT_Vector_Indexer
         wp_send_json_success($stats);
     }
 
-    /**
-     * AJAX : Lance immédiatement StartIngestionJob (si aucun job n'est IN_PROGRESS)
-     */
     public function ajax_start_ingestion(): void
     {
         check_ajax_referer('geo-opt', 'nonce');
@@ -319,9 +324,6 @@ class GEOOPT_Vector_Indexer
         }
     }
 
-    /**
-     * AJAX : Récupère le statut en direct du dernier job Bedrock + compteur de documents indexés
-     */
     public function ajax_ingestion_status(): void
     {
         check_ajax_referer('geo-opt', 'nonce');
@@ -353,7 +355,7 @@ class GEOOPT_Vector_Indexer
     public function cli_sync_s3($args, $assoc_args): void
     {
         $force = isset($assoc_args['force']);
-        $types = GEOOPT::get_option('post_types', []);
+        $types = self::get_indexable_post_types();
 
         $ids = get_posts([
             'post_type'      => $types,

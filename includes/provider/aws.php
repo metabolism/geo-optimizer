@@ -22,8 +22,8 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
     }
 
     /**
-     * Supprime par lots de 1000 tous les fichiers présents sous le préfixe pages/ du bucket S3.
-     * Un trigger_sync() (StartIngestionJob) lancé à la fin répercute la purge dans la Knowledge Base.
+     * Supprime par lots (max 200 objets par appel AJAX, parallélisés par 25 via deleteObject)
+     * tous les fichiers présents sous le préfixe pages/ du bucket S3.
      */
     public function purge_all_pages(?string $next_token = null): array
     {
@@ -34,43 +34,66 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
             throw new \Exception('Nom du bucket S3 manquant dans les réglages.');
         }
 
-        $s3   = $this->get_s3_client();
-        $args = [
+        $s3 = $this->get_s3_client();
+
+        // On liste toujours les 200 premiers objets restants dans pages/
+        $list     = $s3->listObjectsV2([
             'Bucket'  => $bucket,
             'Prefix'  => $prefix,
-            'MaxKeys' => 1000,
-        ];
-        if (!empty($next_token)) {
-            $args['ContinuationToken'] = $next_token;
-        }
-
-        $list     = $s3->listObjectsV2($args);
+            'MaxKeys' => 200,
+        ]);
         $contents = $list['Contents'] ?? [];
 
-        $objects_to_delete = [];
+        $commands = [];
         foreach ($contents as $obj) {
-            if (!empty($obj['Key']) && $obj['Key'] !== $prefix) {
-                $objects_to_delete[] = ['Key' => $obj['Key']];
+            $key = $obj['Key'] ?? '';
+            if ($key !== '' && $key !== $prefix) {
+                $commands[] = $s3->getCommand('DeleteObject', [
+                    'Bucket' => $bucket,
+                    'Key'    => $key,
+                ]);
             }
         }
 
-        $deleted = 0;
-        if (!empty($objects_to_delete)) {
-            $res     = $s3->deleteObjects([
-                'Bucket' => $bucket,
-                'Delete' => [
-                    'Objects' => $objects_to_delete,
-                    'Quiet'   => false,
-                ],
-            ]);
-            $deleted = count($res['Deleted'] ?? $objects_to_delete);
+        if (empty($commands)) {
+            return ['deleted' => 0, 'next_token' => null];
         }
 
-        $next = !empty($list['IsTruncated']) ? ($list['NextContinuationToken'] ?? null) : null;
+        $errors  = [];
+        $deleted = 0;
+
+        $pool = new \Aws\CommandPool($s3, $commands, [
+            'concurrency' => 25,
+            'fulfilled'   => function () use (&$deleted) {
+                $deleted++;
+            },
+            'rejected'    => function ($reason) use (&$errors) {
+                $errors[] = $reason instanceof \Throwable ? $reason->getMessage() : (string) $reason;
+            },
+        ]);
+        $pool->promise()->wait();
+
+        if (!empty($errors)) {
+            throw new \Exception('Erreur suppression S3 : ' . $errors[0]);
+        }
+
+        // Vérifier s'il reste encore d'autres objets dans pages/
+        $check_remaining = $s3->listObjectsV2([
+            'Bucket'  => $bucket,
+            'Prefix'  => $prefix,
+            'MaxKeys' => 2,
+        ]);
+
+        $remaining_count = 0;
+        foreach ($check_remaining['Contents'] ?? [] as $obj) {
+            if (($obj['Key'] ?? '') !== $prefix) {
+                $remaining_count++;
+            }
+        }
 
         return [
             'deleted'    => $deleted,
-            'next_token' => $next,
+            'next_token' => $remaining_count > 0 ? 'continue' : null,
         ];
     }
 

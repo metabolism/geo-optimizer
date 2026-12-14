@@ -2,40 +2,44 @@
 
 if (!defined('ABSPATH')) exit;
 
-class GEOOPT_Metabox{
-
-    private $ai_disclosure_levels = [
-            ''               => 'Non spécifié',
-            'human-only'     => '100% Rédaction humaine',
-            'ai-assisted'    => 'Assisté par IA (Relecture humaine)',
-            'ai-autonomous'  => 'Génération 100% autonome',
+class GEOOPT_Metabox
+{
+    private array $ai_disclosure_levels = [
+        ''              => 'Non spécifié',
+        'human-only'    => '100% Rédaction humaine',
+        'ai-assisted'   => 'Assisté par IA (Relecture humaine)',
+        'ai-autonomous' => 'Génération 100% autonome',
     ];
 
     public function __construct()
     {
-        if( !is_admin() || !GEOOPT::is_enabled() )
+        if (!is_admin() || !GEOOPT::is_enabled()) {
             return;
+        }
 
-        add_action('add_meta_boxes', [$this, 'add_meta_boxes'] );
+        add_action('add_meta_boxes', [$this, 'add_meta_boxes']);
         add_action('save_post', [$this, 'verify_blocks_on_save'], 20, 2);
     }
 
-    /**
-     *
-     */
-    public function verify_blocks_on_save($post_id, $post) {
-
-        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)
+    public function verify_blocks_on_save($post_id, $post): void
+    {
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
             return;
+        }
 
-        if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id))
+        if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
             return;
+        }
 
-        if (!in_array($post->post_type, GEOOPT::get_option('post_types'), true))
+        if (!in_array($post->post_type, (array) GEOOPT::get_option('post_types', []), true)) {
             return;
+        }
 
-        if ( isset($_POST['geo_opt_nonce']) && current_user_can('edit_post', $post_id) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['geo_opt_nonce'])), 'geo_opt_save_action')) {
-
+        if (
+            isset($_POST['geo_opt_nonce'])
+            && current_user_can('edit_post', $post_id)
+            && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['geo_opt_nonce'])), 'geo_opt_save_action')
+        ) {
             $geo_ai_disclosure_level = sanitize_key(wp_unslash($_POST['geo_ai_disclosure_level'] ?? ''));
 
             if (array_key_exists($geo_ai_disclosure_level, $this->ai_disclosure_levels)) {
@@ -49,64 +53,51 @@ class GEOOPT_Metabox{
             update_post_meta($post_id, '_geo_include_in_llmstxt', $geo_include_in_llmstxt);
         }
 
-        // 3. Récupérer les noms des blocs configurés
         $summary_block_name = GEOOPT::get_option('summary_block_name');
         $faq_block_name     = GEOOPT::get_option('faq_block_name');
 
-        // 4. Analyser les blocs du post_content
-        $blocks = parse_blocks($post->post_content);
-
+        $blocks      = parse_blocks($post->post_content);
         $has_summary = false;
         $has_faq     = false;
 
         foreach ($blocks as $block) {
-
-            if ($block['blockName'] === $summary_block_name)
+            if ($block['blockName'] === $summary_block_name) {
                 $has_summary = true;
-
-            if ($block['blockName'] === $faq_block_name)
+            }
+            if ($block['blockName'] === $faq_block_name) {
                 $has_faq = true;
+            }
         }
 
-        $seo_title = get_post_meta($post_id, '_yoast_wpseo_title', true);
+        $seo_title    = get_post_meta($post_id, '_yoast_wpseo_title', true);
         $seo_metadesc = get_post_meta($post_id, '_yoast_wpseo_metadesc', true);
-        $saved_hash = GEOOPT_Helper::get_hash($post);
+        $saved_hash   = GEOOPT_Helper::get_hash($post);
         $current_hash = GEOOPT_Helper::generate_hash($post);
 
-        $eval = [
-                'has_summary'=>$has_summary,
-                'has_faq'=>$has_faq,
-                'has_seo_title'=>!empty($seo_title),
-                'has_seo_metadesc'=>!empty($seo_metadesc),
-                'is_outdated'=>$saved_hash!=$current_hash
-        ];
-
-        GEOOPT_Helper::set_geo_evaluation($post_id, $eval);
+        GEOOPT_Helper::set_geo_evaluation($post_id, [
+            'has_summary'      => $has_summary,
+            'has_faq'          => $has_faq,
+            'has_seo_title'    => !empty($seo_title),
+            'has_seo_metadesc' => !empty($seo_metadesc),
+            'is_outdated'      => $saved_hash != $current_hash,
+        ]);
     }
 
-    /**
-     * @return void
-     */
-    public function add_meta_boxes() {
-
-        foreach (GEOOPT::get_option('post_types', []) as $post_type){
-
+    public function add_meta_boxes(): void
+    {
+        foreach ((array) GEOOPT::get_option('post_types', []) as $post_type) {
             add_meta_box(
-                    'geoopt_calculator',
-                    __( 'GEO Optimizer', 'geo-optimizer' ),
-                    [$this, 'add_meta_box'],
-                    $post_type,
-                    'side',
-                    'high'
+                'geoopt_calculator',
+                __('GEO Optimizer', 'geo-optimizer'),
+                [$this, 'add_meta_box'],
+                $post_type,
+                'side',
+                'high'
             );
         }
     }
 
-
-    /**
-     * @return void
-     */
-    public function add_meta_box()
+    public function add_meta_box(): void
     {
         $post = get_post();
 
@@ -116,7 +107,7 @@ class GEOOPT_Metabox{
         $geo_include_in_llmstxt = get_post_meta($post->ID, '_geo_include_in_llmstxt', true);
 
         $vector_synced_at = get_post_meta($post->ID, '_geoopt_vector_synced_at', true);
-        $is_indexable     = class_exists('GEOOPT_Vector_Indexer') && GEOOPT_Vector_Indexer::is_indexable($post);
+        $is_indexable     = GEOOPT_Vector_Indexer::is_indexable($post);
 
         if (!$is_indexable) {
             $vector_status = 'excluded';
@@ -130,7 +121,7 @@ class GEOOPT_Metabox{
         ?>
         <div class="geo-sidebar-wrapper">
 
-            <!-- 1. Transparence IA (compacte) -->
+            <!-- 1. Transparence IA -->
             <div class="geo-disclosure-box">
                 <label for="geo_ai_disclosure_level" class="geo-disclosure-label" title="Niveau transmis aux robots (Schema.org / JSON-LD) pour garantir l'attribution humaine.">
                     <span class="dashicons dashicons-admin-site-alt3"></span>
@@ -149,13 +140,13 @@ class GEOOPT_Metabox{
             <!-- 2. Alerte Relecture requise -->
             <?php if ($eval['needs_review']): ?>
                 <div class="geo-notice-box geo-notice-warning">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div class="geo-notice-header">
                         <strong>Relecture requise</strong>
                         <button type="button" class="button button-small" id="btn-geo-validate-review">
-                            <span class="dashicons dashicons-yes" style="margin-top:3px;"></span> Valider
+                            <span class="dashicons dashicons-yes geo-icon-inline"></span> Valider
                         </button>
                     </div>
-                    <p style="margin-top:4px; margin-bottom:0;">Les blocs générés restent masqués au public jusqu'à validation.</p>
+                    <p class="geo-notice-text">Les blocs générés restent masqués au public jusqu'à validation.</p>
                 </div>
             <?php endif; ?>
 
@@ -192,10 +183,10 @@ class GEOOPT_Metabox{
                 ?>
                 <div class="geo-check-item <?= esc_attr($v_class) ?>" title="<?= $vector_synced_at ? esc_attr('Dernière synchro : ' . date_i18n('d/m/Y H:i', strtotime($vector_synced_at))) : '' ?>">
                     <span class="dashicons <?= esc_attr($v_icon) ?>"></span>
-                    <span style="flex:1;"><?= esc_html($v_label) ?></span>
+                    <span class="geo-flex-1"><?= esc_html($v_label) ?></span>
 
                     <?php if ($is_indexable && !empty(GEOOPT::get_option('s3_bucket')) && current_user_can('edit_post', $post->ID)): ?>
-                        <button type="button" class="button-link" id="btn-geo-sync-single" style="font-size:11px; text-decoration:underline; margin-left:auto;">
+                        <button type="button" class="button-link geo-sync-single-link" id="btn-geo-sync-single">
                             <?= $vector_status === 'valid' ? 'Resynchroniser' : 'Synchroniser' ?>
                         </button>
                     <?php endif; ?>
@@ -213,11 +204,11 @@ class GEOOPT_Metabox{
             <?php if ($eval['has_discrepancy']): ?>
                 <div class="geo-notice-box geo-notice-danger">
                     <strong>Divergence détectée</strong>
-                    <p style="margin-bottom:0;"><?php echo esc_html($eval['discrepancy_txt']); ?></p>
+                    <p class="geo-mb-0"><?php echo esc_html($eval['discrepancy_txt']); ?></p>
                 </div>
             <?php endif; ?>
 
-            <hr style="margin: 12px 0; border: 0; border-top: 1px solid #dcdcde;">
+            <hr class="geo-sidebar-divider">
 
             <!-- 5. Options & Déclenchement -->
             <div class="geo-action-box">
@@ -244,19 +235,18 @@ class GEOOPT_Metabox{
                     </div>
                 <?php endif; ?>
 
-                <!-- Accordéon discret pour la consigne spécifique (ouvert auto si déjà remplie) -->
                 <details class="geo-advanced-prompt" <?= !empty($geo_custom_prompt) ? 'open' : '' ?>>
                     <summary>Consigne spécifique (optionnel)</summary>
                     <textarea id="geo_custom_prompt" name="geo_custom_prompt" rows="3" placeholder="Ex: Mets l'accent sur les dates clés ou les aspects régionaux..."><?= esc_textarea($geo_custom_prompt) ?></textarea>
                 </details>
 
-                <button type="button" class="button button-primary button-large" id="btn-geo-trigger-generation" style="width: 100%; margin-top: 4px;">
+                <button type="button" class="button button-primary button-large geo-btn-generate" id="btn-geo-trigger-generation">
                     Lancer la génération
                 </button>
 
-                <div id="geo-generation-spinner" style="display:none; text-align:center; margin-top: 8px; color: #50575e;">
-                    <span class="spinner is-active" style="float:none; margin: 0 5px 0 0;"></span>
-                    <span style="font-size: 12px;">Analyse IA en cours...</span>
+                <div id="geo-generation-spinner" class="geo-generation-spinner">
+                    <span class="spinner is-active"></span>
+                    <span>Analyse IA en cours...</span>
                 </div>
             </div>
 

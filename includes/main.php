@@ -2,9 +2,9 @@
 
 if (!defined('ABSPATH')) exit;
 
-class GEOOPT{
-
-    public  $version = GEOOPT_VERSION;
+class GEOOPT
+{
+    public $version = GEOOPT_VERSION;
     private $plugin_dir_path;
     private $plugin_dir_url;
 
@@ -12,19 +12,19 @@ class GEOOPT{
     private static $is_enabled;
     private static ?GEOOPT_Provider $provider = null;
 
-    public function __construct() {
-
-        self::$options = get_option('geoopt_settings');
+    public function __construct()
+    {
+        self::$options    = get_option('geoopt_settings');
         self::$is_enabled = get_option('geoopt_enabled');
 
         $this->loadAll();
 
-        // Initialize Variables
-        $this->plugin_dir_path = plugin_dir_path( GEOOPT_FILE );
-        $this->plugin_dir_url  = plugin_dir_url( GEOOPT_FILE );
+        $this->plugin_dir_path = plugin_dir_path(GEOOPT_FILE);
+        $this->plugin_dir_url  = plugin_dir_url(GEOOPT_FILE);
 
-        add_action( 'admin_enqueue_scripts', [$this, 'admin_enqueue_scripts'] );
-        add_action( 'admin_bar_menu', [$this, 'admin_bar_menu'], 90 );
+        add_action('admin_enqueue_scripts', [$this, 'admin_enqueue_scripts']);
+        add_action('wp_enqueue_scripts', [$this, 'front_editor_enqueue_styles']);
+        add_action('admin_bar_menu', [$this, 'admin_bar_menu'], 90);
     }
 
     /**
@@ -33,58 +33,61 @@ class GEOOPT{
     public static function get_provider(): GEOOPT_Provider
     {
         if (is_null(self::$provider)) {
-            $provider = apply_filters('geoopt_provider_instance', null, self::$options);
+            $provider       = apply_filters('geoopt_provider_instance', null, self::$options);
             self::$provider = ($provider instanceof GEOOPT_Provider) ? $provider : new GEOOPT_AWS_Provider();
         }
         return self::$provider;
     }
 
     /**
-     * @param null $value
-     * @param null $default
-     * @return false|mixed|null
+     * @param string|null $value
+     * @param mixed $default
+     * @return mixed
      */
-    public static function get_option($value=null, $default=null)
+    public static function get_option($value = null, $default = null)
     {
-        if( $value )
-            return self::$options[$value]??$default;
+        $opts = is_array(self::$options) ? self::$options : [];
+        if ($value !== null) {
+            return $opts[$value] ?? $default;
+        }
 
-        return (array)self::$options;
+        return $opts;
     }
 
-    public static function is_enabled()
+    public static function is_enabled(): bool
     {
-        return (bool)self::$is_enabled;
+        return (bool) self::$is_enabled;
     }
 
     /**
-     * @param $post_id
-     * @return mixed|string
+     * Retourne le niveau de transparence IA déclaré sur le post ('' si non spécifié).
      */
-    public static function get_disclosure_level($post_id)
+    public static function get_disclosure_level($post_id): string
     {
-        return get_post_meta($post_id, 'geo_ai_disclosure_level', true) ?: 'none';
+        $level = (string) get_post_meta($post_id, 'geo_ai_disclosure_level', true);
+        return $level === 'none' ? '' : $level;
     }
 
-    public function loadAll(){
+    public function loadAll(): void
+    {
+        include GEOOPT_DIR . '/includes/provider/provider.php';
+        include GEOOPT_DIR . '/includes/provider/aws.php';
 
-        include GEOOPT_DIR.'/includes/provider/provider.php';
-        include GEOOPT_DIR.'/includes/provider/aws.php';
+        include GEOOPT_DIR . '/includes/service/vectorindexer.php';
 
-        include GEOOPT_DIR.'/includes/service/vectorindexer.php';
-
-        include GEOOPT_DIR.'/includes/helper.php';
-        include GEOOPT_DIR.'/includes/settings.php';
-        include GEOOPT_DIR.'/includes/tools.php';
-        include GEOOPT_DIR.'/includes/metabox.php';
-        include GEOOPT_DIR.'/includes/dashboard.php';
-        include GEOOPT_DIR.'/includes/generation.php';
-        include GEOOPT_DIR.'/includes/review.php';
-        include GEOOPT_DIR.'/includes/listing.php';
-        include GEOOPT_DIR.'/includes/schema.php';
-        include GEOOPT_DIR.'/includes/post.php';
-        include GEOOPT_DIR.'/includes/llmstxt.php';
-        include GEOOPT_DIR.'/includes/media.php';
+        include GEOOPT_DIR . '/includes/helper.php';
+        include GEOOPT_DIR . '/includes/global.php';
+        include GEOOPT_DIR . '/includes/settings.php';
+        include GEOOPT_DIR . '/includes/tools.php';
+        include GEOOPT_DIR . '/includes/metabox.php';
+        include GEOOPT_DIR . '/includes/generation.php';
+        include GEOOPT_DIR . '/includes/review.php';
+        include GEOOPT_DIR . '/includes/listing.php';
+        include GEOOPT_DIR . '/includes/schema.php';
+        include GEOOPT_DIR . '/includes/post.php';
+        include GEOOPT_DIR . '/includes/llmstxt.php';
+        include GEOOPT_DIR . '/includes/markdown-negotiation.php';
+        include GEOOPT_DIR . '/includes/media.php';
     }
 
     /**
@@ -97,14 +100,14 @@ class GEOOPT{
             return;
         }
 
-        $stats = GEOOPT_Helper::get_token_usage_stats();
+        $stats            = GEOOPT_Helper::get_token_usage_stats();
         $formatted_tokens = GEOOPT_Helper::format_compact_number($stats['total_tokens']);
         $formatted_cost   = '$' . number_format($stats['estimated_cost_usd'], $stats['estimated_cost_usd'] < 1 ? 3 : 2, '.', '');
 
         $wp_admin_bar->add_node([
             'id'    => 'geoopt-token-usage',
             'title' => sprintf(
-                '<span class="ab-icon dashicons-chart-bar" style="top:2px;"></span><span class="ab-label">GEO : %s tokens (~%s)</span>',
+                '<span class="ab-icon dashicons-chart-bar geoopt-ab-icon"></span><span class="ab-label">GEO : %s tokens (~%s)</span>',
                 esc_html($formatted_tokens),
                 esc_html($formatted_cost)
             ),
@@ -122,7 +125,6 @@ class GEOOPT{
             ],
         ]);
 
-        // Sous-menu détaillé au survol (visible par tous les éditeurs)
         $wp_admin_bar->add_node([
             'parent' => 'geoopt-token-usage',
             'id'     => 'geoopt-token-usage-details',
@@ -145,22 +147,42 @@ class GEOOPT{
     }
 
     /**
+     * Charge la feuille de style légère en front uniquement pour les éditeurs connectés
+     * (icône Admin Bar et encadré d'aperçu des blocs en attente de relecture).
+     */
+    public function front_editor_enqueue_styles(): void
+    {
+        if (!is_user_logged_in() || !current_user_can('edit_posts')) {
+            return;
+        }
+
+        wp_enqueue_style(
+            'geo-optimizer',
+            $this->plugin_dir_url . 'public/style.css',
+            [],
+            GEOOPT_VERSION
+        );
+    }
+
+    /**
      * Enqueue admin assets
      */
-    public function admin_enqueue_scripts()
+    public function admin_enqueue_scripts(): void
     {
         global $post;
 
         wp_enqueue_script(
             'geo-optimizer',
-            $this->plugin_dir_url . 'public/script.js', array( 'jquery' ),
+            $this->plugin_dir_url . 'public/script.js',
+            ['jquery'],
             GEOOPT_VERSION,
             true
         );
 
         wp_enqueue_style(
             'geo-optimizer',
-            $this->plugin_dir_url . 'public/style.css', [],
+            $this->plugin_dir_url . 'public/style.css',
+            [],
             GEOOPT_VERSION,
             false
         );
@@ -169,8 +191,8 @@ class GEOOPT{
             'geo-optimizer',
             'geo_optimizer',
             [
-                'ajax_url' => admin_url( 'admin-ajax.php' ),
-                'post_id'  => $post ? $post->ID : 0,
+                'ajax_url' => admin_url('admin-ajax.php'),
+                'post_id'  => ($post instanceof \WP_Post) ? $post->ID : 0,
                 'nonce'    => wp_create_nonce('geo-opt'),
             ]
         );

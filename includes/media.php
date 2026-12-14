@@ -47,7 +47,7 @@ class GEOOPT_Media
             'label' => __('Transparence IA', 'geo-optimizer'),
             'input' => 'html',
             'html'  => sprintf(
-                '<select name="attachments[%1$d][%2$s]" id="attachments-%1$d-%2$s" style="width:100%%;">%3$s</select>',
+                '<select name="attachments[%1$d][%2$s]" id="attachments-%1$d-%2$s" class="geo-attachment-select">%3$s</select>',
                 $post->ID,
                 esc_attr(self::META_KEY),
                 $options_html

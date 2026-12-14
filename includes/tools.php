@@ -14,18 +14,18 @@ class GEOOPT_Tools
         $capability = apply_filters('geoopt_tools_capability', 'edit_others_posts');
 
         add_submenu_page(
-                'tools.php',
-                'GEO Optimizer — Vector DB',
-                'Geo optimizer',
-                $capability,
-                'geo-optimizer',
-                [$this, 'render_tools_page']
+            'tools.php',
+            'GEO Optimizer — Vector DB',
+            'Geo optimizer',
+            $capability,
+            'geo-optimizer',
+            [$this, 'render_tools_page']
         );
     }
 
     public function render_tools_page(): void
     {
-        $post_types = GEOOPT::get_option('post_types', []);
+        $post_types = GEOOPT_Vector_Indexer::get_indexable_post_types();
         $kb_id      = GEOOPT::get_option('kb_id', '');
         $ds_id      = GEOOPT::get_option('ds_id', '');
         $bucket     = GEOOPT::get_option('s3_bucket', '');
@@ -44,8 +44,8 @@ class GEOOPT_Tools
             <!-- En-tête compact avec badge Budget à droite -->
             <div class="geo-header">
                 <div>
-                    <h1 style="margin-bottom:4px;">Vector DB & Knowledge Base</h1>
-                    <p class="geo-subtitle" style="font-size:12px;">
+                    <h1 class="geo-tools-title">Vector DB &amp; Knowledge Base</h1>
+                    <p class="geo-subtitle geo-subtitle--sm">
                         Bucket <code><?= esc_html($bucket ?: '—') ?>/pages/</code> · KB <code><?= esc_html($kb_id ?: '—') ?></code> · Source <code><?= esc_html($ds_id ?: '—') ?></code>
                     </p>
                 </div>
@@ -62,32 +62,35 @@ class GEOOPT_Tools
 
             <!-- Carte unique : Statut Index + Contenus WordPress -->
             <div class="geo-card">
-                <div class="geo-card-header" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                <div class="geo-card-header geo-card-header--flex">
                     <div>
                         <h2>🔄 État de l'index Bedrock</h2>
-                        <div id="geo-job-details" style="font-size:12px; color:#50575e; margin-top:4px;">
-                            <?php if ($last_job): ?>
+                        <div id="geo-job-details" class="geo-job-meta">
+                            <?php if ($last_job):
+                                $failed_count = (int) ($last_job['failed'] ?? 0);
+                                $status_class = $failed_count > 0 ? 'geo-text-danger' : 'geo-text-success';
+                                ?>
                                 Job <code><?= esc_html($last_job['id']) ?></code> :
                                 <strong><?= esc_html($last_job['status']) ?></strong> —
                                 <?= (int) $last_job['scanned'] ?> scannés,
                                 +<?= (int) $last_job['indexed_new'] ?> ajoutés,
                                 <?= (int) $last_job['deleted'] ?> supprimés,
-                                <strong style="color:<?= ($last_job['failed'] ?? 0) > 0 ? '#d63638' : '#00a32a' ?>;">
-                                    <?= (int) ($last_job['failed'] ?? 0) ?> échec
+                                <strong class="<?= esc_attr($status_class) ?>">
+                                    <?= $failed_count ?> échec
                                 </strong>
                             <?php else: ?>
                                 <em>Cliquez sur « Actualiser » pour lire l'état AWS.</em>
                             <?php endif; ?>
                         </div>
-                        <div id="geo-kb-doc-counter" style="font-size:12px; color:#50575e; margin-top:2px;"></div>
+                        <div id="geo-kb-doc-counter" class="geo-job-counter"></div>
                         <?php if ($kb_dirty): ?>
-                            <div style="font-size:12px; color:#b45309; margin-top:4px;">
+                            <div class="geo-job-pending">
                                 ⏳ Modifications S3 en attente d'indexation <?= $next_cron ? '(synchro auto dans ' . esc_html(human_time_diff(time(), $next_cron)) . ')' : '' ?>.
                             </div>
                         <?php endif; ?>
                     </div>
 
-                    <div style="display:flex; gap:8px;">
+                    <div class="geo-btn-group">
                         <button type="button" class="button" id="btn-geo-refresh-job" <?= !$configured ? 'disabled' : '' ?>>
                             Actualiser
                         </button>
@@ -99,15 +102,15 @@ class GEOOPT_Tools
 
                 <div class="geo-card-body">
                     <?php if (empty($post_types)): ?>
-                        <p>Aucun type de publication sélectionné dans les réglages.</p>
+                        <p>Aucun type de publication public détecté.</p>
                     <?php else: ?>
-                        <table class="widefat striped" style="border:1px solid #e5e7eb; box-shadow:none;">
+                        <table class="widefat striped geo-tools-table">
                             <thead>
                             <tr>
                                 <th>Contenu WordPress</th>
                                 <th>Indexables</th>
                                 <th>Envoyées sur S3</th>
-                                <th style="text-align:right;">Action</th>
+                                <th class="geo-col-right">Action</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -116,16 +119,16 @@ class GEOOPT_Tools
                                 if (!$pt_obj) continue;
 
                                 $indexable_ids = get_posts([
-                                        'post_type'      => $pt_slug,
-                                        'post_status'    => 'publish',
-                                        'posts_per_page' => -1,
-                                        'fields'         => 'ids',
-                                        'has_password'   => false,
-                                        'meta_query'     => [
-                                                'relation' => 'OR',
-                                                ['key' => '_yoast_wpseo_meta-robots-noindex', 'compare' => 'NOT EXISTS'],
-                                                ['key' => '_yoast_wpseo_meta-robots-noindex', 'value' => '1', 'compare' => '!='],
-                                        ],
+                                    'post_type'      => $pt_slug,
+                                    'post_status'    => 'publish',
+                                    'posts_per_page' => -1,
+                                    'fields'         => 'ids',
+                                    'has_password'   => false,
+                                    'meta_query'     => [
+                                        'relation' => 'OR',
+                                        ['key' => '_yoast_wpseo_meta-robots-noindex', 'compare' => 'NOT EXISTS'],
+                                        ['key' => '_yoast_wpseo_meta-robots-noindex', 'value' => '1', 'compare' => '!='],
+                                    ],
                                 ]);
 
                                 $all_indexable_ids = array_merge($all_indexable_ids, $indexable_ids);
@@ -140,16 +143,17 @@ class GEOOPT_Tools
                                 $missing_ids = array_values(array_diff($indexable_ids, $synced_ids));
                                 $total       = count($indexable_ids);
                                 $synced      = count($synced_ids);
+                                $is_complete = ($synced === $total && $total > 0);
                                 ?>
                                 <tr>
                                     <td><strong><?= esc_html($pt_obj->labels->name) ?></strong></td>
                                     <td><?= (int) $total ?></td>
                                     <td>
-                                        <span style="color:<?= ($synced === $total && $total > 0) ? '#00a32a' : '#50575e' ?>; font-weight:600;">
+                                        <span class="geo-sync-ratio <?= $is_complete ? 'is-complete' : '' ?>">
                                             <?= (int) $synced ?> / <?= (int) $total ?>
                                         </span>
                                     </td>
-                                    <td style="text-align:right;">
+                                    <td class="geo-col-right">
                                         <?php if (!empty($missing_ids)): ?>
                                             <button type="button"
                                                     class="button button-primary js-geo-vector-sync"
@@ -159,7 +163,7 @@ class GEOOPT_Tools
                                                 Envoyer les manquantes (<?= count($missing_ids) ?>)
                                             </button>
                                         <?php elseif ($total > 0): ?>
-                                            <span style="color:#00a32a; font-size:12px;">✓ À jour</span>
+                                            <span class="geo-status-ok">✓ À jour</span>
                                         <?php endif; ?>
                                     </td>
                                 </tr>
@@ -168,25 +172,25 @@ class GEOOPT_Tools
                         </table>
 
                         <!-- Barre de progression (affichée uniquement pendant une opération) -->
-                        <div id="geo-vector-progress-box" style="display:none; margin-top:16px; background:#f6f7f7; border:1px solid #dcdcde; border-radius:6px; padding:14px;">
-                            <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                        <div id="geo-vector-progress-box" class="geo-progress-box">
+                            <div class="geo-progress-header">
                                 <strong id="geo-vector-progress-label">Opération en cours...</strong>
                                 <span id="geo-vector-progress-counter">0 / 0</span>
                             </div>
-                            <div style="width:100%; background:#e5e7eb; height:8px; border-radius:4px; overflow:hidden;">
-                                <div id="geo-vector-progress-bar" style="width:0%; background:#2271b1; height:100%; transition:width 0.25s;"></div>
+                            <div class="geo-progress-track">
+                                <div id="geo-vector-progress-bar" class="geo-progress-bar"></div>
                             </div>
-                            <div id="geo-vector-progress-errors" style="margin-top:8px; color:#d63638; font-size:12px;"></div>
+                            <div id="geo-vector-progress-errors" class="geo-progress-errors"></div>
                         </div>
 
                         <!-- Accordéon discret : Maintenance avancée & Purge complète -->
-                        <details class="geo-advanced-prompt" style="margin-top:18px; margin-bottom:0;">
-                            <summary style="color:#646970;">Options avancées &amp; remise à zéro</summary>
-                            <div style="margin-top:12px; padding:12px; background:#fafafa; border:1px solid #e5e7eb; border-radius:6px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-                                <div style="font-size:12px; color:#50575e;">
+                        <details class="geo-advanced-prompt geo-tools-advanced">
+                            <summary>Options avancées &amp; remise à zéro</summary>
+                            <div class="geo-tools-advanced-box">
+                                <div class="geo-tools-advanced-desc">
                                     Ré-exporter tous les fichiers sur S3 ou vider complètement le dossier <code>pages/</code> (supprime aussi les anciens documents hors WordPress de la Knowledge Base).
                                 </div>
-                                <div style="display:flex; gap:8px;">
+                                <div class="geo-btn-group">
                                     <?php if (!empty($all_indexable_ids)): ?>
                                         <button type="button"
                                                 class="button js-geo-vector-sync"
@@ -201,8 +205,7 @@ class GEOOPT_Tools
                                     <?php if (current_user_can('manage_options')): ?>
                                         <button type="button"
                                                 id="btn-geo-vector-purge"
-                                                class="button"
-                                                style="color:#d63638; border-color:#d63638;"
+                                                class="button geo-btn-danger"
                                                 <?= !$configured ? 'disabled' : '' ?>>
                                             Vider la Knowledge Base
                                         </button>

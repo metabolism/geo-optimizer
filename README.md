@@ -1,43 +1,29 @@
 # GEO Optimizer (WordPress Plugin)
 
-Plugin WordPress autonome d'optimisation **GEO (Generative Engine Optimization)** et d'indexation **RAG (Retrieval-Augmented Generation)**.
+Plugin WordPress autonome d'optimisation **GEO (Generative Engine Optimization)**, **SEO** et d'indexation **RAG (Retrieval-Augmented Generation)**.
 
 ## Fonctionnalités principales
 
-* **Génération éditoriale assistée par IA (RAG) :** Génération d'un bloc *Résumé* synthétique, d'une *FAQ* contextualisée, des métadonnées SEO (Yoast SEO) et détection des incohérences factuelles entre la page éditée et les contenus proches de la base vectorielle.
-* **Synchronisation Vector DB & Stockage objet :** Export automatique au fil de l'eau (`save_post`, `wp_trash_post`, `before_delete_post`) des contenus publiés/indexables vers le stockage objet du provider (`pages/<idWP>-<libelle>.txt` + `.metadata.json`) et déclenchement regroupé de l'ingestion asynchrone via WP-Cron.
-* **Outil d'initialisation & supervision (`Outils -> Geo optimizer`) :** Synchronisation initiale par lots AJAX sans timeout, déclenchement/suivi des jobs d'ingestion, compteur de documents indexés et commandes WP-CLI (`wp geoopt sync-s3`, `wp geoopt ingest`).
-* **Suivi budgétaire en temps réel (Admin Bar) :** Affichage dans la barre d'administration WordPress (pour les éditeurs et administrateurs) du volume cumulé de tokens consommés (entrée/sortie) et du budget estimé en USD (`$`).
-* **Validation humaine & conformité EU AI Act :** Mise en quarantaine automatique (`needs_review`) des blocs générés tant qu'un éditeur ne les a pas validés, et exposition des métadonnées `ai-disclosure` (balise `<meta>`, attributs HTML et graphe Schema.org / JSON-LD Yoast).
-* **Route virtuelle `/llms.txt` :** Génération dynamique (mise en cache via transient 12h) listant les pages marquées `_geo_include_in_llmstxt = 1`.
+* **Exposition Markdown universelle & Content Negotiation (`llms.txt` v2.1) :** Tous les contenus publics visibles disposent automatiquement d'une variante `.md` propre (`get_md_permalink()`, ex. `/ma-page.md` et `/index.md`), de la négociation d'en-tête HTTP `Accept: text/markdown`, de la balise `<link rel="alternate" type="text/markdown">` et des en-têtes `Link` — compatible avec les générateurs de sites statiques (SSG) et les agents IA.
+* **Route dynamique `/llms.txt` :** Génération automatique (mise en cache transient 12h) référençant directement les URLs `.md` des pages sélectionnées.
+* **Génération éditoriale assistée par IA (RAG) :** Sur les types de contenus cochés dans les réglages, ajout dans la barre latérale de l'assistant de génération du bloc *Résumé*, de la *FAQ* non redondante, des métadonnées Yoast SEO et de l'alerte de divergence factuelle inter-pages.
+* **Pipeline de nettoyage unifié HTML / WAI-ARIA -> Markdown -> Vector DB :** Extraction basée sur `DOMDocument` + `XPath` éliminant le bruit d'interface (`role="tablist"`, `role="navigation"`, `data-llm-ignore`, `data-nosnippet`, `sr-only`), préservant les images typographiques inline (`class="text-to-image"`), conservant les liens éditoriaux sur le `.md` public et les retirant des prompts LLM / fichiers `.txt` S3.
+* **Audit IA de l'extraction & Mode Debug :** Bouton d'audit comparatif (`HTML brut` vs `Markdown` vs `Texte plat`) dans l'aperçu des exports et capture optionnelle des prompts envoyés au LLM.
+* **Synchronisation Vector DB & Suivi budgétaire :** Export automatique vers S3 (`pages/<idWP>-<libelle>.txt` + `.metadata.json`) avec déduplication par hash MD5, ingestion regroupée via WP-Cron, purge S3 parallélisée (`CommandPool`) et compteur de tokens/coût USD dans l'Admin Bar.
+* **Conformité EU AI Act (Contenus & Médias) :** Mise en quarantaine (`needs_review`) jusqu'à validation humaine, attributs `ai-disclosure` automatiques sur les médias (`wp_get_attachment_image_attributes` & `wp_content_img_tag`) et enrichissement du graphe Schema.org / JSON-LD Yoast.
 
-## Prérequis & Installation
+## Filtres d'extension disponibles
 
-* PHP 8.1+ (avec extensions `dom`, `openssl`, `json`)
-* WordPress 6.4+
-* Composer (`composer install --no-dev`)
-* Optionnel : ACF Pro (blocs Gutenberg Résumé / FAQ), Yoast SEO, WPML ou Polylang
-
-## Configuration
-
-1. Activez le plugin puis rendez-vous dans **Réglages -> Geo optimizer**.
-2. Sélectionnez les types de publications (`post_types`) ciblés.
-3. Renseignez les identifiants API du provider (région, clés chiffrées en base via AES-256-CBC, `Knowledge Base ID`, `Data Source ID`, bucket de transit et modèle LLM).
-4. Mappez vos blocs ACF Résumé et FAQ ainsi que leurs positions d'insertion.
+* `geoopt_md_permalink` : personnalise l'URL `.md` retournée par `get_md_permalink($post)`.
+* `geoopt_is_markdown_eligible` : contrôle l'éligibilité d'un post à l'exposition `.md` publique.
+* `geoopt_clean_markdown` : filtre le Markdown nettoyé commun (prompts, Vector DB et `.md` public).
+* `geoopt_markdown_frontmatter` : enrichit les métadonnées YAML du fichier `.md` public.
+* `geoopt_markdown_document_body` / `geoopt_markdown_document` : filtre le corps ou l'intégralité du fichier `.md` public.
+* `geoopt_indexable_post_types` : filtre la liste des `post_types` synchronisés avec la Vector DB.
 
 ## Commandes WP-CLI
 
 ```bash
-# Synchroniser les pages modifiées ou nouvelles vers le stockage objet
-wp geoopt sync-s3
-
-# Forcer la ré-écriture complète du corpus
-wp geoopt sync-s3 --force
-
-# Déclencher immédiatement un job d'ingestion de la Knowledge Base
+wp geoopt sync-s3 [--force]
 wp geoopt ingest
 ```
-
-## Licence
-
-GPLv3 or later

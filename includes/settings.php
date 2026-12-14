@@ -26,7 +26,11 @@ class GEOOPT_Settings{
         return $links;
     }
 
-    private function get_registered_acf_blocks() {
+    private function get_registered_acf_blocks(): array {
+
+        if (!function_exists('acf_get_block_types')) {
+            return [];
+        }
 
         $acf_blocks = [];
         $blocks = acf_get_block_types();
@@ -60,7 +64,7 @@ class GEOOPT_Settings{
                 <?php endforeach; ?>
             </select>
         <?php else: ?>
-            <p style="color: #d63638; font-size: 12px; margin: 0;">
+            <p class="geo-acf-warning">
                 ⚠️ Aucun bloc ACF détecté sur ce site. Vérifiez qu'ils sont bien enregistrés via <code>acf_register_block_type()</code> ou <code>block.json</code>.
             </p>
             <input type="text" id="geo_<?php echo esc_attr($name); ?>" name="geoopt_settings[<?php echo esc_attr($name); ?>]" value="<?php echo esc_attr($selected); ?>" class="geo-input" placeholder="ex: acf/resume">
@@ -100,6 +104,7 @@ class GEOOPT_Settings{
             $post_types = get_post_types( ['public'=>true], 'objects');
             unset($post_types['attachment']);
 
+            $debug_mode = !empty($options['debug_mode']);
             $selected_types = $options['post_types'];
             $region = $options['aws_region'];
             $model = $options['model'];
@@ -117,6 +122,8 @@ class GEOOPT_Settings{
             $faq_repeater_field = $options['acf_faq_repeater_field']??'';
             $acf_faq_q_field = $options['acf_faq_q_field']??'';
             $acf_faq_a_field = $options['acf_faq_a_field']??'';
+            $markdown_negotiation = isset($options['enable_markdown_negotiation']) ? !empty($options['enable_markdown_negotiation']) : true;
+
             ?>
             <div class="wrap geo-settings-wrap">
 
@@ -138,8 +145,8 @@ class GEOOPT_Settings{
                 <!-- Carte 1 : Ciblage des contenus -->
                 <div class="geo-card">
                     <div class="geo-card-header">
-                        <h2>🎯 <?=__("Contenus ciblés", 'geo-optimizer')?></h2>
-                        <p><?=__("Sélectionnez les types de publications où activer l'optimisation GEO.", 'geo-optimizer')?></p>
+                        <h2>🎯 <?=__("Assistant IA dans l'éditeur", 'geo-optimizer')?></h2>
+                        <p><?=__("Sélectionnez les types de publications où afficher la barre latérale GEO Optimizer (insertion des blocs Résumé & FAQ). L'exposition Markdown (.md) reste active sur tous les contenus publics.", 'geo-optimizer')?></p>
                     </div>
                     <div class="geo-card-body">
                         <div class="geo-toggle-group">
@@ -256,7 +263,7 @@ class GEOOPT_Settings{
                     </div>
                     <div class="geo-card-body">
                         <div class="geo-field-row">
-                            <label for="geo_model">
+                            <label for="geo_style">
                                 <?=__("Style", 'geo-optimizer')?>
                             </label>
                             <div class="geo-field-input">
@@ -264,7 +271,7 @@ class GEOOPT_Settings{
                             </div>
                         </div>
                         <div class="geo-field-row">
-                            <label for="geo_model">
+                            <label for="geo_global_guidelines">
                                 <?=__("Consignes permanentes", 'geo-optimizer')?>
                             </label>
                             <div class="geo-field-input">
@@ -272,11 +279,45 @@ class GEOOPT_Settings{
                             </div>
                         </div>
                         <div class="geo-field-row">
-                            <label for="geo_model">
+                            <label for="geo_faq_count">
                                 <?=__("Nombre de questions FAQ", 'geo-optimizer')?>
                             </label>
                             <div class="geo-field-input">
                                 <input type="number" id="geo_faq_count" name="geoopt_settings[faq_count]" value="<?=esc_attr($faq_count)?>" class="geo-input" min="1" max="10">
+                            </div>
+                        </div>
+                        <div class="geo-field-row geo-field-row--bordered">
+                            <label for="geo_enable_markdown_negotiation">
+                                <?= __("Exposition Markdown (Agents IA)", 'geo-optimizer') ?>
+                                <small><?= __("Active la négociation HTTP (Accept: text/markdown), l’URL .md et la balise <link rel=\"alternate\" type=\"text/markdown\">. À désactiver uniquement si votre CDN ignore l’en-tête Vary: Accept.", 'geo-optimizer') ?></small>
+                            </label>
+                            <div class="geo-field-input">
+                                <label class="geo-toggle-pill">
+                                    <input type="checkbox"
+                                           id="geo_enable_markdown_negotiation"
+                                           name="geoopt_settings[enable_markdown_negotiation]"
+                                           value="1"
+                                            <?php checked($markdown_negotiation); ?>>
+                                    <span class="geo-pill-label">
+                                        <span class="dashicons dashicons-media-text"></span>
+                                        <?= __("Servir le Markdown aux agents IA (llms.txt v2.1)", 'geo-optimizer') ?>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="geo-field-row geo-field-row--bordered">
+                            <label for="geo_debug_mode">
+                                <?= __("Mode Debug (Prompts LLM)", 'geo-optimizer') ?>
+                                <small><?= __("Affiche dans chaque post les 2 prompts exacts envoyés au LLM. La désactivation purge automatiquement ces métadonnées.", 'geo-optimizer') ?></small>
+                            </label>
+                            <div class="geo-field-input">
+                                <label class="geo-toggle-pill">
+                                    <input type="checkbox" id="geo_debug_mode" name="geoopt_settings[debug_mode]" value="1" <?php checked($debug_mode); ?>>
+                                    <span class="geo-pill-label">
+                                        <span class="dashicons dashicons-admin-tools"></span>
+                                        <?= __("Activer le suivi des prompts", 'geo-optimizer') ?>
+                                    </span>
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -312,7 +353,7 @@ class GEOOPT_Settings{
                             </div>
                         </div>
 
-                        <hr style="margin: 20px 0; border: 0; border-top: 1px solid #f3f4f6;">
+                        <hr class="geo-card-divider">
 
                         <!-- Options spécifiques ACF FAQ -->
                         <div id="geo-acf-faq-settings" class="geo-conditional-block">
@@ -330,9 +371,9 @@ class GEOOPT_Settings{
                             </div>
                             <div class="geo-field-row">
                                 <label for="geo_acf_faq_q_field">Sous-champ Question / Réponse</label>
-                                <div class="geo-field-input" style="display:flex; gap:10px;">
-                                    <input type="text" id="geo_acf_faq_q_field" name="geoopt_settings[acf_faq_q_field]" value="<?php echo esc_attr($acf_faq_q_field); ?>" placeholder="ex: question" class="geo-input" style="width:50%;max-width: 235px!important;">
-                                    <input type="text" id="geo_acf_faq_a_field" name="geoopt_settings[acf_faq_a_field]" value="<?php echo esc_attr($acf_faq_a_field); ?>" placeholder="ex: reponse" class="geo-input" style="width:50%;max-width: 235px!important;">
+                                <div class="geo-field-input geo-field-input--pair">
+                                    <input type="text" id="geo_acf_faq_q_field" name="geoopt_settings[acf_faq_q_field]" value="<?php echo esc_attr($acf_faq_q_field); ?>" placeholder="ex: question" class="geo-input geo-input--half">
+                                    <input type="text" id="geo_acf_faq_a_field" name="geoopt_settings[acf_faq_a_field]" value="<?php echo esc_attr($acf_faq_a_field); ?>" placeholder="ex: reponse" class="geo-input geo-input--half">
                                 </div>
                             </div>
                             <div class="geo-field-row">
@@ -407,6 +448,17 @@ class GEOOPT_Settings{
         else
             $new_input['aws_secret_access_key'] = GEOOPT::get_option('aws_secret_access_key');
 
+        $was_debug = !empty(GEOOPT::get_option('debug_mode'));
+        $is_debug  = !empty($input['debug_mode']);
+
+        $new_input['debug_mode'] = $is_debug ? 1 : 0;
+
+        // Si le mode debug vient d'être désactivé (ou est inactif), on purge toutes les postmeta de debug
+        if ($was_debug && !$is_debug) {
+            delete_post_meta_by_key('_geoopt_debug_prompts');
+        }
+
+        $new_input['enable_markdown_negotiation'] = !empty($input['enable_markdown_negotiation']) ? 1 : 0;
         $new_input['kb_id'] = sanitize_text_field($input['kb_id']??'');
         $new_input['provider'] = sanitize_text_field('AWS Bedrock');
         $new_input['model'] = sanitize_text_field($input['model']??'');
@@ -431,6 +483,8 @@ class GEOOPT_Settings{
         $new_input['faq_count'] = intval($input['faq_count']??4);
 
         $new_input['post_types'] = array_values(array_map('sanitize_key', (array) ($input['post_types'] ?? [])));
+
+        delete_transient('geo_opt_llmstxt_' . get_current_blog_id());
 
         return $new_input;
     }

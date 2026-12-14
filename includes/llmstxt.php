@@ -2,15 +2,13 @@
 
 if (!defined('ABSPATH')) exit;
 
-class GEOOPT_LLMSTXT{
+class GEOOPT_LLMSTXT
+{
+    public function __construct()
+    {
+        add_action('init', [self::class, 'register_llmstxt_route']);
 
-
-    public function __construct() {
-
-        add_action('init', [$this, 'register_llmstxt_route']);
-
-        add_filter('query_vars', function(array $vars)
-        {
+        add_filter('query_vars', function (array $vars): array {
             $vars[] = 'geo_llmstxt';
             return $vars;
         });
@@ -18,20 +16,23 @@ class GEOOPT_LLMSTXT{
         add_action('save_post', [$this, 'flush_llmstxt_cache']);
         add_action('deleted_post', [$this, 'flush_llmstxt_cache']);
 
+        // Interception directe (fonctionne même sans flush des permaliens) + fallback rewrite_rule
+        add_action('parse_request', [$this, 'intercept_llmstxt_request'], 1);
         add_action('template_redirect', [$this, 'render_llmstxt'], 1);
-
-        register_activation_hook(GEOOPT_FILE, function () {
-
-            $this->register_llmstxt_route();
-            flush_rewrite_rules();
-        });
-
-        register_deactivation_hook(GEOOPT_FILE, function () {
-            flush_rewrite_rules();
-        });
     }
 
-    public function register_llmstxt_route(): void
+    public static function activate(): void
+    {
+        self::register_llmstxt_route();
+        flush_rewrite_rules();
+    }
+
+    public static function deactivate(): void
+    {
+        flush_rewrite_rules();
+    }
+
+    public static function register_llmstxt_route(): void
     {
         add_rewrite_rule('^llms\.txt$', 'index.php?geo_llmstxt=1', 'top');
     }
@@ -41,13 +42,27 @@ class GEOOPT_LLMSTXT{
         delete_transient('geo_opt_llmstxt_' . get_current_blog_id());
     }
 
+    public function intercept_llmstxt_request(\WP $wp): void
+    {
+        $req_uri   = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $path      = (string) parse_url($req_uri, PHP_URL_PATH);
+        $target    = (string) parse_url(home_url('/llms.txt'), PHP_URL_PATH);
+
+        if ($path !== '' && $path === $target && !is_file(ABSPATH . 'llms.txt')) {
+            $this->serve_llmstxt();
+        }
+    }
+
     public function render_llmstxt(): void
     {
         if ((int) get_query_var('geo_llmstxt') !== 1) {
             return;
         }
+        $this->serve_llmstxt();
+    }
 
-        // Cache Transient de 12h (invalidé automatiquement à la sauvegarde d'un post)
+    private function serve_llmstxt(): never
+    {
         $cache_key = 'geo_opt_llmstxt_' . get_current_blog_id();
         $output    = get_transient($cache_key);
 
@@ -56,21 +71,23 @@ class GEOOPT_LLMSTXT{
             set_transient($cache_key, $output, 12 * HOUR_IN_SECONDS);
         }
 
-        status_header(200);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('X-Robots-Tag: noindex'); // Évite que Google indexe le fichier brut dans ses SERPs classiques
+        if (!headers_sent()) {
+            status_header(200);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('X-Robots-Tag: noindex');
+        }
         echo $output;
         exit;
     }
 
     /**
-     * 3. Construction du Markdown conforme à la spec llms.txt (v2)
+     * Construction du Markdown conforme à la spec llms.txt (v2.1)
      */
-    private function build_llmstxt_content()
+    private function build_llmstxt_content(): string
     {
         $site_name = html_entity_decode(get_bloginfo('name'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $tagline   = html_entity_decode(get_bloginfo('description'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $base_url  = is_multisite() ? get_home_url() : get_site_url();
+        $base_url  = home_url();
 
         $lines   = [];
         $lines[] = "# {$site_name}";
@@ -84,9 +101,13 @@ class GEOOPT_LLMSTXT{
         $lines[] = "Base URL: {$base_url}";
         $lines[] = '';
 
-        // Récupération de tous les contenus publics ayant _geo_include_in_llmstxt = 1
-        $query = new WP_Query([
-            'post_type'      => get_post_types(['public' => true]),
+        $post_types = GEOOPT_Helper::get_viewable_post_types();
+        if (empty($post_types)) {
+            return implode("\n", $lines) . "\n";
+        }
+
+        $query = new \WP_Query([
+            'post_type'      => $post_types,
             'post_status'    => 'publish',
             'posts_per_page' => -1,
             'orderby'        => ['menu_order' => 'ASC', 'title' => 'ASC'],
@@ -98,7 +119,6 @@ class GEOOPT_LLMSTXT{
                     'value'   => '1',
                     'compare' => '=',
                 ],
-                // Exclure les contenus marqués noindex dans Yoast SEO
                 [
                     'relation' => 'OR',
                     [
@@ -118,7 +138,6 @@ class GEOOPT_LLMSTXT{
             return implode("\n", $lines) . "\n";
         }
 
-        // Regroupement par Post Type (Pages, Actualités, etc.) pour structurer en sections H2
         $grouped = [];
         foreach ($query->posts as $post) {
             if (!empty($post->post_password)) {
@@ -126,6 +145,8 @@ class GEOOPT_LLMSTXT{
             }
             $grouped[$post->post_type][] = $post;
         }
+
+        $use_md_urls = !empty(GEOOPT::get_option('enable_markdown_negotiation', 1));
 
         foreach ($grouped as $post_type => $posts) {
             $pt_obj   = get_post_type_object($post_type);
@@ -135,17 +156,20 @@ class GEOOPT_LLMSTXT{
             $lines[] = '';
 
             foreach ($posts as $post) {
-                $title = html_entity_decode(get_the_title($post), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $url   = get_permalink($post);
+                $url   = $use_md_urls ? get_md_permalink($post) : get_permalink($post);
+                $title = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags(get_the_title($post)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
 
-                // Description : priorité à la meta description Yoast, sinon extrait WP
-                $desc = get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
-                if (empty($desc)) {
-                    $desc = get_the_excerpt($post);
+                $desc = (string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
+                if ($desc === '' && !empty($post->post_excerpt)) {
+                    $desc = $post->post_excerpt;
                 }
-                $desc = trim(preg_replace('/\s+/', ' ', wp_strip_all_tags(html_entity_decode((string) $desc, ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
+                $desc = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags($desc), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
 
-                $lines[] = $desc !== '' ? "- [{$title}]({$url}): {$desc}" : "- [{$title}]({$url})";
+                if ($desc !== '') {
+                    $lines[] = sprintf('- [%s](%s): %s', $title, esc_url_raw($url), $desc);
+                } else {
+                    $lines[] = sprintf('- [%s](%s)', $title, esc_url_raw($url));
+                }
             }
 
             $lines[] = '';

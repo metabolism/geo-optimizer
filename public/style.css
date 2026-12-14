@@ -1,25 +1,69 @@
-/* Settings */
+/* ==========================================================================
+   1. BARRE D'ADMINISTRATION & APERÇU ÉDITEUR (FRONT / BACK)
+   ========================================================================== */
+
+#wpadminbar .geoopt-ab-icon {
+    top: 2px;
+}
+
+.geo-unreviewed-wrapper {
+    position: relative;
+    border: 1px dashed #d97706;
+    border-radius: 6px;
+    padding: 8px;
+    background: rgba(255, 243, 205, 0.18);
+}
+
+.geo-unreviewed-badge {
+    display: inline-block;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    background: #fff3cd;
+    border: 1px dashed #d97706;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #92400e;
+}
+
+.geo-attachment-select {
+    width: 100%;
+}
+
+/* ==========================================================================
+   2. PAGES RÉGLAGES & OUTILS (CARTES, GRILLES, BADGES)
+   ========================================================================== */
 
 .geo-settings-wrap {
     max-width: 900px;
 }
 
-/* Header */
 .geo-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 25px;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .geo-header h1 {
     font-weight: 700;
 }
 
+.geo-tools-title {
+    margin-bottom: 4px;
+}
+
 .geo-subtitle {
     margin: 0;
     color: #6b7280;
 }
+
+.geo-subtitle--sm {
+    font-size: 12px;
+}
+
 .geo-pill-status {
     font-size: 12px;
     font-weight: 600;
@@ -51,42 +95,62 @@
     border: 1px solid #fd8a8a;
 }
 
-/* Cards */
+/* Cartes */
 .geo-card {
     background: #ffffff;
     border: 1px solid #e5e7eb;
     border-radius: 8px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     margin-bottom: 20px;
     overflow: hidden;
 }
+
 .geo-card-header {
     padding: 13px 20px;
     border-bottom: 1px solid #f3f4f6;
     background: #fafafa;
 }
+
+.geo-card-header--flex {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
 .geo-card-header h2 {
     font-weight: 600;
     margin: 0;
 }
+
 .geo-card-header p {
     font-size: 12px;
     color: #6b7280;
     margin: 3px 0 0;
 }
+
 .geo-card-body {
     padding: 20px;
 }
 
-/* Toggle Pills pour les CPT */
+.geo-card-divider {
+    margin: 20px 0;
+    border: 0;
+    border-top: 1px solid #f3f4f6;
+}
+
+/* Toggle Pills */
 .geo-toggle-group {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
 }
+
 .geo-toggle-pill input {
     display: none;
 }
+
 .geo-pill-label {
     display: inline-flex;
     align-items: center;
@@ -101,20 +165,23 @@
     cursor: pointer;
     transition: all 0.15s ease;
 }
+
 .geo-pill-label small {
     color: #9ca3af;
     font-weight: 400;
 }
+
 .geo-toggle-pill input:checked + .geo-pill-label {
     background: var(--wp-admin-theme-color);
     color: #ffffff;
     border-color: var(--wp-admin-theme-color-darker-20);
 }
+
 .geo-toggle-pill input:checked + .geo-pill-label small {
     color: #c7d2fe;
 }
 
-/* Form fields */
+/* Champs de formulaire */
 .geo-field-row {
     display: grid;
     grid-template-columns: 220px 1fr;
@@ -122,34 +189,60 @@
     margin-bottom: 20px;
     gap: 20px;
 }
+
 .geo-field-row:last-child {
     margin-bottom: 0;
 }
+
+.geo-field-row--bordered {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid #f3f4f6;
+}
+
 .geo-field-row label {
     font-weight: 600;
 }
-.geo-field-row label small code{ font-size: inherit }
-.geo-field-row label small{
-    display:block;
+
+.geo-field-row label small {
+    display: block;
     font-weight: normal;
-    color:#6b7280;
+    color: #6b7280;
     margin-top: 4px;
 }
-.geo-input, .geo-select {
+
+.geo-field-row label small code,
+.geo-field-input small code {
+    font-size: inherit;
+}
+
+.geo-input,
+.geo-select {
     width: 100%;
-    max-width: 480px!important;
+    max-width: 480px !important;
     font-size: 13px;
 }
-.geo-input:focus, .geo-select:focus {
+
+.geo-field-input--pair {
+    display: flex;
+    gap: 10px;
+}
+
+.geo-input--half {
+    width: 50%;
+    max-width: 235px !important;
+}
+
+.geo-input:focus,
+.geo-select:focus {
     border-color: var(--wp-admin-theme-color);
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
 }
+
 .geo-input-icon-wrapper {
     position: relative;
     max-width: 480px;
 }
-
-.geo-field-input small code{ font-size: inherit }
 
 .geo-field-input small {
     display: block;
@@ -158,109 +251,223 @@
     font-size: 11px;
 }
 
-/* List */
+.geo-acf-warning {
+    color: #d63638;
+    font-size: 12px;
+    margin: 0 0 6px;
+}
 
-th#geo-score, td.geo-score.column-geo-score {
+/* ==========================================================================
+   3. PAGE OUTILS — VECTOR DB & PROGRESSION S3
+   ========================================================================== */
+
+.geo-btn-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.geo-job-meta {
+    font-size: 12px;
+    color: #50575e;
+    margin-top: 4px;
+}
+
+.geo-job-counter {
+    font-size: 12px;
+    color: #50575e;
+    margin-top: 2px;
+}
+
+.geo-job-pending {
+    font-size: 12px;
+    color: #b45309;
+    margin-top: 4px;
+}
+
+.geo-job-error-note {
+    color: #d63638;
+    margin-top: 6px;
+}
+
+.geo-job-error-reasons {
+    color: #d63638;
+    margin-top: 4px;
+}
+
+.geo-text-danger {
+    color: #d63638;
+}
+
+.geo-text-success {
+    color: #00a32a;
+}
+
+.geo-tools-table.widefat {
+    border: 1px solid #e5e7eb;
+    box-shadow: none;
+}
+
+.geo-col-right,
+.geo-tools-table th.geo-col-right,
+.geo-tools-table td.geo-col-right {
+    text-align: right;
+}
+
+.geo-sync-ratio {
+    color: #50575e;
+    font-weight: 600;
+}
+
+.geo-sync-ratio.is-complete {
+    color: #00a32a;
+}
+
+.geo-status-ok {
+    color: #00a32a;
+    font-size: 12px;
+}
+
+.geo-progress-box {
+    display: none;
+    margin-top: 16px;
+    background: #f6f7f7;
+    border: 1px solid #dcdcde;
+    border-radius: 6px;
+    padding: 14px;
+}
+
+.geo-progress-box.is-visible {
+    display: block;
+}
+
+.geo-progress-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.geo-progress-track {
+    width: 100%;
+    background: #e5e7eb;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.geo-progress-bar {
+    --geo-progress: 0%;
+    width: var(--geo-progress);
+    background: #2271b1;
+    height: 100%;
+    transition: width 0.25s ease;
+}
+
+.geo-progress-bar.is-danger {
+    background: #d63638;
+}
+
+.geo-progress-errors {
+    margin-top: 8px;
+    color: #d63638;
+    font-size: 12px;
+}
+
+.geo-tools-advanced {
+    margin-top: 18px;
+    margin-bottom: 0;
+}
+
+.geo-tools-advanced > summary {
+    color: #646970;
+}
+
+.geo-tools-advanced-box {
+    margin-top: 12px;
+    padding: 12px;
+    background: #fafafa;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.geo-tools-advanced-desc {
+    font-size: 12px;
+    color: #50575e;
+}
+
+.wp-core-ui .button.geo-btn-danger {
+    color: #d63638;
+    border-color: #d63638;
+}
+
+.wp-core-ui .button.geo-btn-danger:hover,
+.wp-core-ui .button.geo-btn-danger:focus {
+    color: #b32d2e;
+    border-color: #b32d2e;
+}
+
+/* ==========================================================================
+   4. COLONNE LISTING ADMIN (SCORE GEO)
+   ========================================================================== */
+
+th#geo-score,
+td.geo-score.column-geo-score {
     width: 1%;
     white-space: nowrap;
 }
 
-.column-geo-score{ text-align: center }
+.column-geo-score {
+    text-align: center;
+}
 
-.geo-badge{ margin-top: 2px; width: 15px; height: 15px; background: #eee; display: inline-block; border-radius: 50%; outline: 1px solid #eee; border: 1px solid #ffffff }
-.geo-badge--red{ background: #d75b5c; outline-color: #d75b5c }
-.geo-badge--orange{ background: #f19c65; outline-color: #f19c65 }
-.geo-badge--green{ background: #5fc17d; outline-color: #5fc17d }
-.geo-badge--grey{ background: #eee; outline-color: #eee }
+.geo-badge {
+    margin-top: 2px;
+    width: 15px;
+    height: 15px;
+    background: #eee;
+    display: inline-block;
+    border-radius: 50%;
+    outline: 1px solid #eee;
+    border: 1px solid #ffffff;
+}
 
-/* Page */
+.geo-badge--red {
+    background: #d75b5c;
+    outline-color: #d75b5c;
+}
 
-/* Sidebar Metabox Styling */
+.geo-badge--orange {
+    background: #f19c65;
+    outline-color: #f19c65;
+}
+
+.geo-badge--green {
+    background: #5fc17d;
+    outline-color: #5fc17d;
+}
+
+.geo-badge--grey {
+    background: #eee;
+    outline-color: #eee;
+}
+
+/* ==========================================================================
+   5. METABOX LATÉRALE (SIDEBAR ÉDITEUR)
+   ========================================================================== */
+
 .geo-sidebar-wrapper {
     padding: 4px 0;
 }
 
-.geo-status-checklist a{
-    text-decoration: none;
-}
-
-.geo-checkbox-row{ margin-bottom: 10px }
-
-.geo-check-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-    color: #475569;
-}
-
-.geo-check-item .dashicons {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-}
-
-.geo-check-item.is-valid .dashicons {
-    color: #00a32a;
-}
-
-.geo-check-item.is-missing .dashicons {
-    color: #d63638;
-}
-
-.geo-check-item.is-warning {
-    color: #b45309;
-}
-
-.geo-check-item.is-warning .dashicons {
-    color: #dba617;
-}
-
-/* Boîtes de notification (relecture & divergence) */
-.geo-notice-box {
-    padding: 10px;
-    border-radius: 6px;
-    margin-bottom: 10px;
-    margin-top: 10px;
-    font-size: 12px;
-    line-height: 1.4;
-}
-
-.geo-notice-box strong {
-    display: block;
-    margin-bottom: 3px;
-}
-
-.geo-notice-box p {
-    margin: 0 0 8px 0;
-}
-
-.geo-notice-warning {
-    background: #fffbeb;
-    border: 1px solid #fde68a;
-    color: #92400e;
-}
-
-.geo-notice-danger {
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #991b1b;
-}
-
-.geo-last-generated{
-    margin-top: 12px;
-    text-align:center;
-    font-size: 11px;
-    color:#8c8f94;
-}
-
-/* ==========================================================================
-   TRANSPARENCE IA / SÉLECTEUR DISCLOSURE (SIDEBAR)
-   ========================================================================== */
-
 .geo-disclosure-box {
-    margin-bottom: 15px;
-    padding-bottom: 15px;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
     border-bottom: 1px solid #dcdcde;
 }
 
@@ -300,14 +507,116 @@ th#geo-score, td.geo-score.column-geo-score {
     outline: 2px solid transparent;
 }
 
-.geo-disclosure-help {
-    margin: 5px 0 0 0!important;
-    font-size: 11px;
-    line-height: 1.4;
-    color: #646970;
+.geo-status-checklist a {
+    text-decoration: none;
 }
 
-/* Accordéon Consigne spécifique (Sidebar) */
+.geo-check-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: #475569;
+}
+
+.geo-check-item .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+.geo-check-item.is-valid .dashicons {
+    color: #00a32a;
+}
+
+.geo-check-item.is-missing .dashicons {
+    color: #d63638;
+}
+
+.geo-check-item.is-warning {
+    color: #b45309;
+}
+
+.geo-check-item.is-warning .dashicons {
+    color: #dba617;
+}
+
+.geo-flex-1 {
+    flex: 1;
+}
+
+.wp-core-ui .button-link.geo-sync-single-link {
+    font-size: 11px;
+    text-decoration: underline;
+    margin-left: auto;
+}
+
+/* Notifications (relecture & divergence) */
+.geo-notice-box {
+    padding: 10px;
+    border-radius: 6px;
+    margin: 10px 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.geo-notice-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.geo-notice-box strong {
+    display: block;
+    margin-bottom: 3px;
+}
+
+.geo-notice-header strong {
+    margin-bottom: 0;
+}
+
+.geo-notice-box p {
+    margin: 0 0 8px 0;
+}
+
+.geo-notice-box p.geo-notice-text {
+    margin-top: 4px;
+    margin-bottom: 0;
+}
+
+.geo-notice-box p.geo-mb-0 {
+    margin-bottom: 0;
+}
+
+.geo-icon-inline {
+    margin-top: 3px;
+}
+
+.geo-notice-warning {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+}
+
+.geo-notice-danger {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+}
+
+.geo-sidebar-divider {
+    margin: 12px 0;
+    border: 0;
+    border-top: 1px solid #dcdcde;
+}
+
+.geo-checkbox-row {
+    margin-bottom: 7px;
+    font-size: 12px;
+}
+
+/* Accordéon Consigne spécifique */
 .geo-advanced-prompt {
     margin: 10px 0 12px;
     border-top: 1px dashed #dcdcde;
@@ -347,12 +656,205 @@ th#geo-score, td.geo-score.column-geo-score {
     line-height: 1.4;
 }
 
-.geo-disclosure-box {
-    margin-bottom: 12px;
-    padding-bottom: 12px;
+.wp-core-ui .button.geo-btn-generate {
+    width: 100%;
+    margin-top: 4px;
 }
 
-.geo-checkbox-row {
-    margin-bottom: 7px;
+.geo-generation-spinner {
+    display: none;
+    text-align: center;
+    margin-top: 8px;
+    color: #50575e;
     font-size: 12px;
+}
+
+.geo-generation-spinner.is-visible {
+    display: block;
+}
+
+.geo-generation-spinner .spinner {
+    float: none;
+    margin: 0 5px 0 0;
+}
+
+.geo-last-generated {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 11px;
+    color: #8c8f94;
+}
+
+/* ==========================================================================
+   6. METABOX APERÇU MARKDOWN (.md), AUDIT IA & DEBUG PROMPTS
+   ========================================================================== */
+
+.geo-preview-wrap {
+    margin-top: 8px;
+}
+
+.geo-preview-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.geo-preview-meta {
+    font-size: 12px;
+    color: #1d2327;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.geo-preview-md-link {
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.geo-preview-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.geo-code-textarea {
+    width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    background: #f6f7f7;
+    color: #1d2327;
+    border: 1px solid #c3c4c7;
+    padding: 12px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.geo-code-textarea--dark {
+    font-size: 11px;
+    line-height: 1.45;
+    background: #1d2327;
+    color: #f0f0f1;
+    padding: 10px;
+}
+
+/* Boîte de résultat de l'audit IA */
+.geo-audit-result {
+    display: none;
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    background: #f0f6fc;
+    border: 1px solid #c5d9ed;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.geo-audit-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #c5d9ed;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+}
+
+.geo-audit-title {
+    color: #1d2327;
+}
+
+.wp-core-ui .button-link.geo-audit-close {
+    font-size: 11px;
+    color: #646970;
+    text-decoration: none;
+}
+
+.geo-audit-section {
+    margin-top: 10px;
+    margin-bottom: 4px;
+    color: #1d2327;
+    font-size: 12.5px;
+}
+
+.geo-audit-list {
+    margin: 4px 0 10px 18px;
+    list-style: disc;
+}
+
+.geo-audit-item {
+    margin-bottom: 4px;
+}
+
+.geo-audit-code {
+    background: #e5e7eb;
+    color: #1d2327;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11px;
+}
+
+/* Metabox Mode Debug (Prompts LLM) */
+.geo-debug-empty {
+    color: #646970;
+    margin: 8px 0;
+}
+
+.geo-debug-banner {
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    background: #f0f6fc;
+    border-left: 3px solid #2271b1;
+    font-size: 12px;
+    color: #1d2327;
+}
+
+.geo-debug-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.geo-col-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.geo-col-title {
+    color: #1d2327;
+    font-size: 12px;
+}
+
+.geo-rag-query-details {
+    margin-top: 6px;
+    font-size: 12px;
+}
+
+.geo-rag-query-details > summary {
+    cursor: pointer;
+    color: #2271b1;
+    font-weight: 500;
+}
+
+.geo-rag-query-box {
+    margin-top: 6px;
+    padding: 8px 10px;
+    background: #ffffff;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    color: #3c434a;
+}
+
+@media (max-width: 782px) {
+    .geo-field-row,
+    .geo-debug-grid {
+        grid-template-columns: 1fr;
+    }
 }

@@ -2,8 +2,8 @@
 
 if (!defined('ABSPATH')) exit;
 
-class GEOOPT_Generation{
-
+class GEOOPT_Generation
+{
     private GEOOPT_Provider $provider;
 
     public function __construct()
@@ -15,8 +15,8 @@ class GEOOPT_Generation{
         $this->provider = GEOOPT::get_provider();
     }
 
-    public function ajax_generate_handler() {
-
+    public function ajax_generate_handler(): void
+    {
         check_ajax_referer('geo-opt', 'nonce');
 
         $post_id = intval($_POST['post_id'] ?? 0);
@@ -38,7 +38,7 @@ class GEOOPT_Generation{
             $geo_evaluation = $this->generate_content($post, [
                 'custom_instruction' => $custom_instruction,
                 'update_seo_meta'    => $update_seo_meta,
-                'rewrite_blocs'      => $rewrite_blocs
+                'rewrite_blocs'      => $rewrite_blocs,
             ]);
 
             wp_send_json_success(['evaluation' => $geo_evaluation]);
@@ -48,23 +48,24 @@ class GEOOPT_Generation{
     }
 
     /**
-     * @param WP_Post $post
+     * @param \WP_Post $post
      * @param array $attrs
      * @return array
-     * @throws Exception
+     * @throws \Exception
      */
-    private function generate_content($post, $attrs)
+    public function generate_content($post, $attrs = []): array
     {
-        if (!$post) {
+        $post = get_post($post);
+        if (!($post instanceof \WP_Post)) {
             throw new \Exception('Article/Page introuvable.');
         }
 
-        $permalink = get_permalink($post);
+        $permalink = (string) get_permalink($post);
         $title     = html_entity_decode(wp_strip_all_tags(get_the_title($post)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $brand     = html_entity_decode(get_bloginfo('name'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        // 1. Markdown propre de la page courante (pour envoi structuré au LLM)
-        $target_markdown = GEOOPT_Helper::get_clean_markdown($post);
+        // 1. Markdown propre de la page courante (sans liens ni médias pour économiser les tokens)
+        $target_markdown = GEOOPT_Helper::get_clean_markdown($post, false, false);
 
         if (empty($target_markdown)) {
             throw new \Exception('Le contenu de la page est vide. Impossible de générer une analyse.');
@@ -73,27 +74,27 @@ class GEOOPT_Generation{
         // 2. Génération d'un résumé dense pour interroger la Vector DB
         $summary_prompt = GEOOPT_Helper::get_prompt('summary', [
             'title'    => $title,
-            'raw_text' => mb_substr($target_markdown, 0, 4000)
+            'raw_text' => mb_substr($target_markdown, 0, 15000),
         ]);
 
-        $target_summary = $this->provider->converse($summary_prompt, ['maxTokens' => 400, 'temperature' => 0.0]);
+        $target_summary = (string) $this->provider->converse($summary_prompt, ['maxTokens' => 400, 'temperature' => 0.0]);
 
         if (empty($target_summary)) {
             throw new \Exception('Le modèle ne peut pas générer de résumé dense pour le texte fourni.');
         }
 
         // 3. Recherche sémantique dans la Vector DB -> reconstruction du Markdown propre depuis WordPress via post_id
-        $passages = $this->provider->retrieve($permalink, $target_summary, 3);
+        $passages         = $this->provider->retrieve($permalink, $target_summary, 3);
         $extended_context = '';
 
         if (!empty($passages)) {
             $extended_context = "\n=== PAGES PROCHES ===\n\n";
-            $seen_ids = [$post->ID => true];
+            $seen_ids         = [$post->ID => true];
 
             foreach ($passages as $passage) {
                 $related_id = (int) ($passage['post_id'] ?? 0);
                 if ($related_id <= 0 && !empty($passage['url'])) {
-                    $related_id = (int) url_to_postid($passage['url']);
+                    $related_id = url_to_postid($passage['url']);
                 }
 
                 if ($related_id > 0) {
@@ -108,8 +109,15 @@ class GEOOPT_Generation{
                 if ($related_post && GEOOPT_Vector_Indexer::is_indexable($related_post)) {
                     $rel_title    = html_entity_decode(wp_strip_all_tags(get_the_title($related_post)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     $rel_url      = get_permalink($related_post);
-                    $rel_markdown = GEOOPT_Helper::get_clean_markdown($related_post);
-                    $rel_markdown = mb_substr($rel_markdown, 0, 4000);
+                    $rel_markdown = GEOOPT_Helper::get_clean_markdown($related_post, false, false);
+
+                    if (mb_strlen($rel_markdown) > 25000) {
+                        $rel_markdown = mb_substr($rel_markdown, 0, 25000);
+                        $last_nl      = mb_strrpos($rel_markdown, "\n");
+                        if ($last_nl !== false) {
+                            $rel_markdown = mb_substr($rel_markdown, 0, $last_nl);
+                        }
+                    }
 
                     if ($rel_markdown !== '') {
                         $extended_context .= "Source: {$rel_title} ({$rel_url})\n\n{$rel_markdown}\n\n---\n\n";
@@ -136,10 +144,21 @@ class GEOOPT_Generation{
             'url'               => $permalink,
             'instruction_block' => $instruction_block,
             'content'           => $target_markdown,
-            'extended_context'  => $extended_context
+            'extended_context'  => $extended_context,
         ]);
 
         $response = $this->provider->converse($main_prompt, ['maxTokens' => 1800, 'temperature' => 0.0], '', true);
+
+        if (!empty(GEOOPT::get_option('debug_mode'))) {
+            update_post_meta($post->ID, '_geoopt_debug_prompts', [
+                'captured_at'    => current_time('mysql'),
+                'model'          => GEOOPT::get_option('model', ''),
+                'summary_prompt' => $summary_prompt,
+                'summary_output' => $target_summary,
+                'passages_count' => count($passages ?? []),
+                'main_prompt'    => $main_prompt,
+            ]);
+        }
 
         if (!is_array($response) || empty($response)) {
             throw new \Exception('Réponse JSON invalide retournée par le modèle.');
@@ -149,7 +168,10 @@ class GEOOPT_Generation{
             GEOOPT_Helper::update_seo($post, $response);
         }
 
-        GEOOPT_Helper::set_geo_evaluation($post->ID, ['needs_review' => true]);
+        GEOOPT_Helper::set_geo_evaluation($post->ID, [
+            'needs_review' => true,
+            'validated_at' => '',
+        ]);
         GEOOPT_Helper::insert_blocks($post, $response, !empty($attrs['rewrite_blocs']));
         GEOOPT_Helper::update_hash($post);
 
@@ -160,22 +182,23 @@ class GEOOPT_Generation{
             'has_summary'      => !empty($response['summary'] ?? ''),
             'has_faq'          => !empty($response['faq'] ?? []),
             'last_generated'   => current_time('mysql'),
+            'validated_at'     => '',
             'model'            => GEOOPT::get_option('model'),
             'provider'         => GEOOPT::get_option('provider'),
             'needs_review'     => true,
             'is_outdated'      => false,
-            'choices'          => !empty($response['choices'] ?? ''),
+            'choices'          => sanitize_text_field((string) ($response['choices'] ?? '')),
             'has_discrepancy'  => !empty($response['discrepancies'] ?? ''),
-            'discrepancy_txt'  => $response['discrepancies'] ?? '',
+            'discrepancy_txt'  => (string) ($response['discrepancies'] ?? ''),
             'has_seo_title'    => !empty($seo_title),
-            'has_seo_metadesc' => !empty($seo_metadesc)
+            'has_seo_metadesc' => !empty($seo_metadesc),
         ];
 
         return GEOOPT_Helper::set_geo_evaluation($post->ID, $eval);
     }
 
-    public function check_connection_handler() {
-
+    public function check_connection_handler(): void
+    {
         check_ajax_referer('geo-opt', 'nonce');
 
         if (!current_user_can('manage_options')) {
@@ -186,8 +209,10 @@ class GEOOPT_Generation{
             $this->provider->check_connection_handler();
 
             update_option('geoopt_enabled', true);
-            wp_send_json_success(['message' => 'Connexion et modèle validés avec succès.', 'provider' => $this->provider->get_name()]);
-
+            wp_send_json_success([
+                'message'  => 'Connexion et modèle validés avec succès.',
+                'provider' => $this->provider->get_name(),
+            ]);
         } catch (\Throwable $t) {
             update_option('geoopt_enabled', false);
             wp_send_json_error(['message' => $t->getMessage()]);

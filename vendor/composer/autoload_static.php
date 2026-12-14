@@ -1350,6 +1350,8 @@ class ComposerStaticInitec134d2359a9e1c16e7a35866b69df6f
         'Aws\\SsmSap\\SsmSapClient' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/SsmSap/SsmSapClient.php',
         'Aws\\Ssm\\Exception\\SsmException' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/Ssm/Exception/SsmException.php',
         'Aws\\Ssm\\SsmClient' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/Ssm/SsmClient.php',
+        'Aws\\Startups\\Exception\\StartupsException' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/Startups/Exception/StartupsException.php',
+        'Aws\\Startups\\StartupsClient' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/Startups/StartupsClient.php',
         'Aws\\StorageGateway\\Exception\\StorageGatewayException' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/StorageGateway/Exception/StorageGatewayException.php',
         'Aws\\StorageGateway\\StorageGatewayClient' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/StorageGateway/StorageGatewayClient.php',
         'Aws\\StreamRequestPayloadMiddleware' => __DIR__ . '/..' . '/aws/aws-sdk-php/src/StreamRequestPayloadMiddleware.php',

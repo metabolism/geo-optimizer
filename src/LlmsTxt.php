@@ -17,6 +17,8 @@ class LlmsTxt
             return $vars;
         });
 
+        add_action( 'do_llmstxt', [$this, 'serve_llmstxt'] );
+
         add_action('save_post', [$this, 'flush_llmstxt_cache']);
         add_action('deleted_post', [$this, 'flush_llmstxt_cache']);
 
@@ -54,6 +56,7 @@ class LlmsTxt
 
         if ($path !== '' && $path === $target && !is_file(ABSPATH . 'llms.txt')) {
             $this->serve_llmstxt();
+            exit;
         }
     }
 
@@ -63,9 +66,10 @@ class LlmsTxt
             return;
         }
         $this->serve_llmstxt();
+        exit;
     }
 
-    private function serve_llmstxt(): never
+    private function serve_llmstxt(): void
     {
         $cache_key = 'geo_opt_llmstxt_' . get_current_blog_id();
         $output    = get_transient($cache_key);
@@ -80,8 +84,8 @@ class LlmsTxt
             header('Content-Type: text/plain; charset=utf-8');
             header('X-Robots-Tag: noindex');
         }
+
         echo $output;
-        exit;
     }
 
     /**

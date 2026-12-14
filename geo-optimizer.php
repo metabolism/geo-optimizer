@@ -2,7 +2,7 @@
 /**
  * Plugin Name: GEO Optimizer
  * Description: Optimisation GEO & SEO avec VectorDB (Résumé synthétique, FAQ, détection des divergences, llms.txt et exposition Markdown).
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires PHP: 8.1
  * Author: Jérome Barbato
  * License: GPLv3 or later
@@ -31,7 +31,7 @@ if (!defined('GEOOPT_DIR')) {
 }
 
 // 1. Chargement de l'autoloader Composer (dépendances vendor + PSR-4 GeoOptimizer\)
-if (is_file(GEOOPT_DIR . '/vendor/autoload.php')) {
+if (!class_exists(Plugin::class) && is_file(GEOOPT_DIR . '/vendor/autoload.php')) {
     require_once GEOOPT_DIR . '/vendor/autoload.php';
 }
 

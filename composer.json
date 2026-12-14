@@ -1,7 +1,7 @@
 {
   "name": "metabolism/geo-optimizer",
   "type": "wordpress-plugin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "authors": [
     {
       "name": "Jérome Barbato",
@@ -29,28 +29,13 @@
   "extra": {
     "branch-alias": {
       "dev-1.0.x": "1.0.x-dev"
-    },
-    "aws/aws-sdk-php": [
-      "Bedrock",
-      "BedrockRuntime",
-      "BedrockAgentRuntime",
-      "BedrockAgent",
-      "S3"
-    ]
+    }
   },
   "require": {
     "php": ">=8.1",
-    "guzzlehttp/guzzle": "^7.0",
-    "aws/aws-sdk-php": "^3.402",
     "league/html-to-markdown": "^5.2"
   },
   "scripts": {
-    "test": "@php tests/run.php",
-    "post-install-cmd": [
-      "Aws\\Script\\Composer\\Composer::removeUnusedServices"
-    ],
-    "post-update-cmd": [
-      "Aws\\Script\\Composer\\Composer::removeUnusedServices"
-    ]
+    "test": "@php tests/run.php"
   }
 }

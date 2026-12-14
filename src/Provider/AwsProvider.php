@@ -23,8 +23,14 @@ class AwsProvider implements ProviderInterface {
 
     public function __construct()
     {
-
+        if (!class_exists(\Aws\Sdk::class)) {
+            $aws_autoload = GEOOPT_DIR . '/lib/aws/vendor/autoload.php';
+            if (!is_file($aws_autoload)) {
+                throw new \Exception('SDK AWS manquant (exécutez composer install dans lib/aws).');
+            }
+            require_once $aws_autoload;
         }
+    }
 
     /**
      * Supprime par lots (max 200 objets par appel AJAX, parallélisés par 25 via deleteObject)

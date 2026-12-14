@@ -2,17 +2,21 @@
 /**
  * Plugin Name: GEO Optimizer
  * Description: Optimisation GEO & SEO avec VectorDB (Résumé synthétique, FAQ, détection des divergences, llms.txt et exposition Markdown).
- * Version: 0.1.0
+ * Version: 0.2.0
+ * Requires PHP: 8.1
  * Author: Jérome Barbato
  * License: GPLv3 or later
  * Text Domain: geo-optimizer
  */
 
+use GeoOptimizer\LlmsTxt;
+use GeoOptimizer\Plugin;
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GEOOPT_VERSION', '0.1.0');
+define('GEOOPT_VERSION', '0.2.0');
 
 if (!defined('GEOOPT_DEBUG')) {
     define('GEOOPT_DEBUG', false);
@@ -23,21 +27,21 @@ if (!defined('GEOOPT_FILE')) {
 }
 
 if (!defined('GEOOPT_DIR')) {
-    define('GEOOPT_DIR', dirname(__FILE__));
+    define('GEOOPT_DIR', __DIR__);
 }
 
-include GEOOPT_DIR . '/includes/main.php';
-
-if (!function_exists('get_geo_evaluation')) {
-    function get_geo_evaluation($post_id)
-    {
-        return GEOOPT_Helper::get_geo_evaluation($post_id);
-    }
+// 1. Chargement de l'autoloader Composer (dépendances vendor + PSR-4 GeoOptimizer\)
+if (is_file(GEOOPT_DIR . '/vendor/autoload.php')) {
+    require_once GEOOPT_DIR . '/vendor/autoload.php';
 }
 
-register_activation_hook(GEOOPT_FILE, ['GEOOPT_LLMSTXT', 'activate']);
-register_deactivation_hook(GEOOPT_FILE, ['GEOOPT_LLMSTXT', 'deactivate']);
+require_once GEOOPT_DIR . '/src/functions.php';
 
-add_action('plugins_loaded', function () {
-    new GEOOPT();
+// 3. Hooks de cycle de vie WordPress (exécutés avant plugins_loaded)
+register_activation_hook(GEOOPT_FILE, [LlmsTxt::class, 'activate']);
+register_deactivation_hook(GEOOPT_FILE, [LlmsTxt::class, 'deactivate']);
+
+// 4. Démarrage de l'application
+add_action('plugins_loaded', static function (): void {
+    Plugin::instance()->boot();
 });

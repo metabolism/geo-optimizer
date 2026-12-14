@@ -1,8 +1,12 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_LLMSTXT
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class LlmsTxt
 {
     public function __construct()
     {
@@ -101,7 +105,7 @@ class GEOOPT_LLMSTXT
         $lines[] = "Base URL: {$base_url}";
         $lines[] = '';
 
-        $post_types = GEOOPT_Helper::get_viewable_post_types();
+        $post_types = Helper::get_viewable_post_types();
         if (empty($post_types)) {
             return implode("\n", $lines) . "\n";
         }
@@ -146,7 +150,7 @@ class GEOOPT_LLMSTXT
             $grouped[$post->post_type][] = $post;
         }
 
-        $use_md_urls = !empty(GEOOPT::get_option('enable_markdown_negotiation', 1));
+        $use_md_urls = !empty(Plugin::get_option('enable_markdown_negotiation', 1));
 
         foreach ($grouped as $post_type => $posts) {
             $pt_obj   = get_post_type_object($post_type);
@@ -178,5 +182,3 @@ class GEOOPT_LLMSTXT
         return implode("\n", $lines) . "\n";
     }
 }
-
-new GEOOPT_LLMSTXT();

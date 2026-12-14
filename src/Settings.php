@@ -1,7 +1,12 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
-class GEOOPT_Settings{
+namespace GeoOptimizer;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Settings{
 
 
     public function __construct() {
@@ -83,7 +88,7 @@ class GEOOPT_Settings{
 
         register_setting('geoopt_settings', 'geoopt_settings', [$this, 'sanitize']);
 
-        $options = GEOOPT::get_option();
+        $options = Plugin::get_option();
 
         $options = array_merge([
                 'post_types'=>[],
@@ -439,16 +444,16 @@ class GEOOPT_Settings{
         $new_input['aws_region'] = sanitize_text_field( $input['aws_region']??'' );
 
         if(!str_starts_with($input['aws_access_key_id'] ?? '', '••'))
-            $new_input['aws_access_key_id'] = GEOOPT_Helper::encrypt_secret(sanitize_text_field( $input['aws_access_key_id']??'' ));
+            $new_input['aws_access_key_id'] = Helper::encrypt_secret(sanitize_text_field( $input['aws_access_key_id']??'' ));
         else
-            $new_input['aws_access_key_id'] = GEOOPT::get_option('aws_access_key_id');
+            $new_input['aws_access_key_id'] = Plugin::get_option('aws_access_key_id');
 
         if(!str_starts_with($input['aws_secret_access_key'] ?? '', '••'))
-            $new_input['aws_secret_access_key'] = GEOOPT_Helper::encrypt_secret(sanitize_text_field( $input['aws_secret_access_key']??'' ));
+            $new_input['aws_secret_access_key'] = Helper::encrypt_secret(sanitize_text_field( $input['aws_secret_access_key']??'' ));
         else
-            $new_input['aws_secret_access_key'] = GEOOPT::get_option('aws_secret_access_key');
+            $new_input['aws_secret_access_key'] = Plugin::get_option('aws_secret_access_key');
 
-        $was_debug = !empty(GEOOPT::get_option('debug_mode'));
+        $was_debug = !empty(Plugin::get_option('debug_mode'));
         $is_debug  = !empty($input['debug_mode']);
 
         $new_input['debug_mode'] = $is_debug ? 1 : 0;
@@ -489,5 +494,3 @@ class GEOOPT_Settings{
         return $new_input;
     }
 }
-
-new GEOOPT_Settings();

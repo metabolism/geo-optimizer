@@ -1,8 +1,15 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Post
+use GeoOptimizer\Service\ContentExtractor;
+use GeoOptimizer\Service\Evaluation;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Post
 {
     public function __construct()
     {
@@ -12,8 +19,8 @@ class GEOOPT_Post
 
     public function add_meta_boxes(): void
     {
-        $viewableTypes = GEOOPT_Helper::get_viewable_post_types();
-        $selectedTypes = (array) GEOOPT::get_option('post_types', []);
+        $viewableTypes = Helper::get_viewable_post_types();
+        $selectedTypes = (array) Plugin::get_option('post_types', []);
         $previewTypes  = array_values(array_unique(array_merge($viewableTypes, $selectedTypes)));
 
         if (!empty($previewTypes)) {
@@ -27,7 +34,7 @@ class GEOOPT_Post
             );
         }
 
-        if (!empty(GEOOPT::get_option('debug_mode')) && !empty($selectedTypes)) {
+        if (!empty(Plugin::get_option('debug_mode')) && !empty($selectedTypes)) {
             add_meta_box(
                 'geoopt_debug_prompts_preview',
                 '🛠️ Debug IA — Prompts envoyés au LLM',
@@ -46,8 +53,8 @@ class GEOOPT_Post
             return;
         }
 
-        $rawHtml     = GEOOPT_Helper::get_rendered_html($post, true);
-        $markdown    = GEOOPT_Helper::get_clean_markdown($post, true, true);
+        $rawHtml     = ContentExtractor::get_rendered_html($post, true);
+        $markdown    = ContentExtractor::get_clean_markdown($post, true, true);
         $publicMdUrl = get_md_permalink($post);
 
         if ($rawHtml === '' && $markdown === '') {
@@ -81,7 +88,7 @@ class GEOOPT_Post
                         Copier le Markdown
                     </button>
 
-                    <?php if (GEOOPT::is_enabled() && current_user_can('edit_post', $post->ID)): ?>
+                    <?php if (Plugin::is_enabled() && current_user_can('edit_post', $post->ID)): ?>
                         <button type="button" class="button button-primary" id="btn-geo-audit-exports" data-post-id="<?= (int) $post->ID ?>">
                             🔍 Auditer le rendu HTML / Markdown
                         </button>
@@ -92,8 +99,33 @@ class GEOOPT_Post
             <!-- Résultat de l'audit IA -->
             <div id="geo-audit-exports-result" class="geo-audit-result"></div>
 
-            <!-- Zone unique : Markdown avec liens -->
-            <textarea id="<?= esc_attr($mdId) ?>" class="geo-code-textarea" readonly rows="16"><?= esc_textarea($markdown) ?></textarea>
+            <!-- Rendu visuel direct du Markdown extrait -->
+            <div class="geo-markdown-preview js-geo-markdown-render" data-source="<?= esc_attr($mdId) ?>"></div>
+
+            <!-- Accordéon discret : Source Markdown brute -->
+            <details class="geo-rawhtml-details">
+                <summary>
+                    Voir la source Markdown brute (<?= number_format($mdChars, 0, ',', ' ') ?> car.)
+                </summary>
+                <div class="geo-rawhtml-body">
+                    <textarea id="<?= esc_attr($mdId) ?>" class="geo-code-textarea" readonly rows="14"><?= esc_textarea($markdown) ?></textarea>
+                </div>
+            </details>
+
+            <!-- Accordéon discret : HTML brut pour diagnostic dev -->
+            <details class="geo-rawhtml-details">
+                <summary>
+                    Inspecter le HTML brut rendu par Gutenberg (<?= number_format($htmlChars, 0, ',', ' ') ?> car.)
+                </summary>
+                <div class="geo-rawhtml-body">
+                    <div class="geo-rawhtml-actions">
+                        <button type="button" class="button button-secondary button-small js-geo-copy-target" data-target="<?= esc_attr($htmlId) ?>" data-label="Copier le HTML">
+                            Copier le HTML
+                        </button>
+                    </div>
+                    <textarea id="<?= esc_attr($htmlId) ?>" class="geo-code-textarea geo-code-textarea--dark" readonly rows="10"><?= esc_textarea($rawHtml) ?></textarea>
+                </div>
+            </details>
         </div>
         <?php
     }
@@ -114,15 +146,15 @@ class GEOOPT_Post
         }
 
         try {
-            $raw_html = mb_substr(GEOOPT_Helper::get_rendered_html($post, true), 0, 40000);
-            $markdown = mb_substr(GEOOPT_Helper::get_clean_markdown($post, true, true), 0, 25000);
+            $raw_html = mb_substr(ContentExtractor::get_rendered_html($post, true), 0, 40000);
+            $markdown = mb_substr(ContentExtractor::get_clean_markdown($post, true, true), 0, 25000);
 
-            $prompt = GEOOPT_Helper::get_prompt('audit', [
+            $prompt = Helper::get_prompt('audit', [
                 'raw_html' => $raw_html,
                 'markdown' => $markdown,
             ]);
 
-            $report = GEOOPT::get_provider()->converse($prompt, ['maxTokens' => 1500, 'temperature' => 0.0]);
+            $report = Plugin::get_provider()->converse($prompt, ['maxTokens' => 1500, 'temperature' => 0.0]);
 
             wp_send_json_success(['report' => trim((string) $report)]);
         } catch (\Throwable $e) {
@@ -132,9 +164,21 @@ class GEOOPT_Post
 
     public function render_debug_prompts_metabox(\WP_Post $post): void
     {
-        $debug = get_post_meta($post->ID, '_geoopt_debug_prompts', true);
+        $debug   = get_post_meta($post->ID, '_geoopt_debug_prompts', true);
+        $eval    = Evaluation::get($post->ID);
+        $choices = (string) ($eval['choices'] ?? '');
 
         if (empty($debug) || !is_array($debug)) {
+            if ($choices !== '') {
+                ?>
+                <div class="geo-preview-wrap">
+                    <div class="geo-notice-box geo-notice-info">
+                        <strong>Note éditoriale IA</strong>
+                        <p class="geo-mb-0"><?= esc_html($choices) ?></p>
+                    </div>
+                </div>
+                <?php
+            }
             echo '<p class="geo-debug-empty"><em>Aucun prompt capturé pour cette page. Lancez une génération avec le mode Debug actif pour enregistrer les appels envoyés au LLM.</em></p>';
             return;
         }
@@ -154,6 +198,13 @@ class GEOOPT_Post
                 Modèle : <code><?= esc_html($debug['model'] ?? '—') ?></code> ·
                 Pages proches récupérées (RAG) : <strong><?= (int) ($debug['passages_count'] ?? 0) ?></strong>
             </div>
+
+            <?php if ($choices !== ''): ?>
+                <div class="geo-notice-box geo-notice-info">
+                    <strong>Note éditoriale IA</strong>
+                    <p class="geo-mb-0"><?= esc_html($choices) ?></p>
+                </div>
+            <?php endif; ?>
 
             <div class="geo-debug-grid">
                 <div>
@@ -193,5 +244,3 @@ class GEOOPT_Post
         <?php
     }
 }
-
-new GEOOPT_Post();

@@ -1,8 +1,12 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Media
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Media
 {
     public const META_KEY = 'geo_ai_disclosure_level';
 
@@ -119,5 +123,3 @@ class GEOOPT_Media
         return $html;
     }
 }
-
-new GEOOPT_Media();

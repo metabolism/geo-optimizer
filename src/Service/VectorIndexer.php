@@ -1,16 +1,24 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer\Service;
 
-class GEOOPT_Vector_Indexer
+use GeoOptimizer\Helper;
+use GeoOptimizer\Plugin;
+use GeoOptimizer\Provider\ProviderInterface;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class VectorIndexer
 {
     public const CRON_HOOK = 'geoopt_run_kb_ingestion_cron';
 
-    private GEOOPT_Provider $provider;
+    private ProviderInterface $provider;
 
     public function __construct()
     {
-        $this->provider = GEOOPT::get_provider();
+        $this->provider = Plugin::get_provider();
 
         // Synchronisation S3 au fil de l'eau sur le cycle de vie WordPress
         add_action('save_post', [$this, 'on_save_post'], 30, 3);
@@ -38,8 +46,144 @@ class GEOOPT_Vector_Indexer
      */
     public static function get_indexable_post_types(): array
     {
-        $types = GEOOPT_Helper::get_viewable_post_types();
+        $types = Helper::get_viewable_post_types();
         return (array) apply_filters('geoopt_indexable_post_types', $types);
+    }
+
+    /**
+     * Vérifie si le contenu est publié, public, visible en front et indexable (non protégé, non noindex).
+     */
+    public static function is_indexable(\WP_Post $post): bool
+    {
+        if ($post->post_type === 'attachment') {
+            return false;
+        }
+
+        $pt_obj = get_post_type_object($post->post_type);
+        if (!$pt_obj || !$pt_obj->public) {
+            return false;
+        }
+
+        if (function_exists('is_post_type_viewable') && !is_post_type_viewable($pt_obj)) {
+            return false;
+        }
+
+        if ($post->post_status !== 'publish' || !empty($post->post_password)) {
+            return false;
+        }
+
+        if ((int) get_post_meta($post->ID, '_yoast_wpseo_meta-robots-noindex', true) === 1) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Génère le fichier .txt plat pour la Vector DB directement à partir du Markdown nettoyé (sans liens).
+     */
+    public static function build_kb_flat_txt(\WP_Post $post): array
+    {
+        $title = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags(get_the_title($post)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        $raw_excerpt = trim((string) $post->post_excerpt);
+        $excerpt     = '';
+        if ($raw_excerpt !== '') {
+            $excerpt = html_entity_decode(wp_strip_all_tags($raw_excerpt), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $excerpt = trim((string) preg_replace('/\s+/u', ' ', $excerpt));
+        }
+
+        $markdown = ContentExtractor::get_clean_markdown($post, true, false);
+
+        $flat_body = '';
+        if ($markdown !== '') {
+            $text = preg_replace('/^[-*+]\s+(.+)$/m', "$1\n", $markdown);
+            $text = preg_replace('/^#{1,6}\s+/m', '', $text);
+            $text = preg_replace('/^>\s?/m', '', $text);
+            $text = preg_replace('/(\*\*|__)(.*?)\1/s', '$2', $text);
+            $text = preg_replace('/(?<!\w)(\*|_)(?!\s)(.+?)(?<!\s)\1(?!\w)/s', '$2', $text);
+            $text = preg_replace('/\\\\([*_#\-`~>\[\]()!])/', '$1', $text);
+            $text = str_replace('`', '', $text);
+
+            $blocks   = preg_split("/\n{2,}/", $text) ?: [];
+            $segments = [];
+
+            foreach ($blocks as $block) {
+                $block = trim((string) preg_replace('/\s+/u', ' ', $block));
+                if ($block === '') {
+                    continue;
+                }
+
+                if (!preg_match('/[.,!?:;…\-–—][”"»\')\]]*$/u', $block)) {
+                    $block .= '.';
+                }
+
+                $segments[] = $block;
+            }
+
+            $flat_body = implode(' ', $segments);
+        }
+
+        if ($flat_body === '' && $excerpt === '') {
+            return ['title' => $title, 'txt' => ''];
+        }
+
+        $lines = [$title, ''];
+        if ($excerpt !== '') {
+            $lines[] = 'Excerpt: ' . $excerpt;
+        }
+        if ($flat_body !== '') {
+            $lines[] = $flat_body;
+        }
+
+        return [
+            'title' => $title,
+            'txt'   => implode("\n", $lines),
+        ];
+    }
+
+    /**
+     * Génère le libellé ASCII normalisé (max 60 car.) utilisé dans la clé S3 `pages/<idWP>-<libelle>.txt`.
+     */
+    public static function build_s3_label(string $title): string
+    {
+        $decoded = html_entity_decode(wp_strip_all_tags($title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $ascii   = remove_accents($decoded);
+        $lower   = strtolower($ascii);
+        $slug    = preg_replace('/[^a-z0-9]+/', '-', $lower);
+        $slug    = trim((string) $slug, '-');
+        $slug    = substr($slug, 0, 60);
+        $slug    = rtrim($slug, '-');
+
+        return $slug !== '' ? $slug : 'page';
+    }
+
+    /**
+     * Calcule le hash de référence d'un post (contenu .txt + métadonnées JSON).
+     */
+    public static function compute_post_payload(\WP_Post $post): array
+    {
+        $built = self::build_kb_flat_txt($post);
+        $title = $built['title'];
+        $txt   = $built['txt'];
+        $url   = Helper::normalize_prod_url((string) get_permalink($post));
+        $lang  = Helper::get_post_language($post->ID);
+        $label = self::build_s3_label($title);
+
+        $metadata = [
+            'language' => $lang,
+            'url'      => $url,
+            'title'    => $title,
+        ];
+
+        $hash = md5($label . '|' . wp_json_encode($metadata) . '|' . $txt);
+
+        return [
+            'label'    => $label,
+            'txt'      => $txt,
+            'metadata' => $metadata,
+            'hash'     => $hash,
+        ];
     }
 
     /**
@@ -78,63 +222,6 @@ class GEOOPT_Vector_Indexer
         } catch (\Throwable $e) {
             wp_send_json_error(['message' => $e->getMessage()], 500);
         }
-    }
-
-    /**
-     * Vérifie si le contenu est publié, public, visible en front et indexable (non protégé, non noindex).
-     */
-    public static function is_indexable(\WP_Post $post): bool
-    {
-        if ($post->post_type === 'attachment') {
-            return false;
-        }
-
-        $pt_obj = get_post_type_object($post->post_type);
-        if (!$pt_obj || !$pt_obj->public) {
-            return false;
-        }
-
-        if (function_exists('is_post_type_viewable') && !is_post_type_viewable($pt_obj)) {
-            return false;
-        }
-
-        if ($post->post_status !== 'publish' || !empty($post->post_password)) {
-            return false;
-        }
-
-        if ((int) get_post_meta($post->ID, '_yoast_wpseo_meta-robots-noindex', true) === 1) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Calcule le hash de référence d'un post (contenu .txt + métadonnées JSON)
-     */
-    public static function compute_post_payload(\WP_Post $post): array
-    {
-        $built = GEOOPT_Helper::build_kb_flat_txt($post);
-        $title = $built['title'];
-        $txt   = $built['txt'];
-        $url   = GEOOPT_Helper::normalize_prod_url((string) get_permalink($post));
-        $lang  = GEOOPT_Helper::get_post_language($post->ID);
-        $label = GEOOPT_Helper::build_s3_label($title);
-
-        $metadata = [
-            'language' => $lang,
-            'url'      => $url,
-            'title'    => $title,
-        ];
-
-        $hash = md5($label . '|' . wp_json_encode($metadata) . '|' . $txt);
-
-        return [
-            'label'    => $label,
-            'txt'      => $txt,
-            'metadata' => $metadata,
-            'hash'     => $hash,
-        ];
     }
 
     /**
@@ -186,7 +273,7 @@ class GEOOPT_Vector_Indexer
     }
 
     /**
-     * Supprime les fichiers S3 d'un post et nettoie ses metas locales
+     * Supprime les fichiers S3 d'un post et nettoie ses metas locales.
      */
     public function remove_post_from_s3(int $post_id, bool $schedule_job = true): bool
     {
@@ -252,7 +339,7 @@ class GEOOPT_Vector_Indexer
     {
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
         if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) return;
-        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('s3_bucket'))) return;
+        if (!Plugin::is_enabled() || empty(Plugin::get_option('s3_bucket'))) return;
 
         $allowed_types = self::get_indexable_post_types();
         if (!in_array($post->post_type, $allowed_types, true)) return;
@@ -266,7 +353,7 @@ class GEOOPT_Vector_Indexer
 
     public function on_delete_post(int $post_id): void
     {
-        if (!GEOOPT::is_enabled() || empty(GEOOPT::get_option('s3_bucket'))) return;
+        if (!Plugin::is_enabled() || empty(Plugin::get_option('s3_bucket'))) return;
         $this->remove_post_from_s3($post_id, true);
     }
 
@@ -274,13 +361,16 @@ class GEOOPT_Vector_Indexer
     {
         check_ajax_referer('geo-opt', 'nonce');
 
-        if (!current_user_can('edit_others_posts')) {
-            wp_send_json_error(['message' => 'Permission refusée.'], 403);
-        }
-
-        $ids     = array_filter(array_map('intval', (array) ($_POST['ids'] ?? [])));
+        $ids     = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
         $force   = !empty($_POST['force']);
         $is_last = !empty($_POST['is_last']);
+
+        $can_sync = current_user_can('edit_others_posts')
+            || (count($ids) === 1 && current_user_can('edit_post', $ids[0]));
+
+        if (!$can_sync) {
+            wp_send_json_error(['message' => 'Permission refusée.'], 403);
+        }
 
         $stats = ['indexed' => 0, 'unchanged' => 0, 'deleted' => 0, 'skipped' => 0, 'errors' => []];
 
@@ -395,5 +485,3 @@ class GEOOPT_Vector_Indexer
         }
     }
 }
-
-new GEOOPT_Vector_Indexer();

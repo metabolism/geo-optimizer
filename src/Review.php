@@ -1,8 +1,16 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Review
+use GeoOptimizer\Service\ContentExtractor;
+use GeoOptimizer\Service\Evaluation;
+use GeoOptimizer\Service\VectorIndexer;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Review
 {
     public function __construct()
     {
@@ -27,14 +35,14 @@ class GEOOPT_Review
             wp_send_json_error(['message' => 'Autorisation refusée.'], 403);
         }
 
-        $geo_evaluation = GEOOPT_Helper::set_geo_evaluation($post_id, [
+        $geo_evaluation = Evaluation::set($post_id, [
             'needs_review' => false,
             'validated_at' => current_time('c'),
         ]);
 
-        if (class_exists('GEOOPT_Vector_Indexer') && !empty(GEOOPT::get_option('s3_bucket'))) {
+        if (!empty(Plugin::get_option('s3_bucket'))) {
             try {
-                (new GEOOPT_Vector_Indexer())->sync_post_to_s3($post_id, false, true);
+                Plugin::instance()->service(VectorIndexer::class)->sync_post_to_s3($post_id, false, true);
             } catch (\Throwable $e) {
                 error_log('[GEOOPT Review Sync Error] Post #' . $post_id . ': ' . $e->getMessage());
             }
@@ -45,7 +53,7 @@ class GEOOPT_Review
 
     public function front_filter_unreviewed_block($pre_render, $parsed_block)
     {
-        if (GEOOPT_Helper::is_rendering_export() || empty($parsed_block['blockName'])) {
+        if (ContentExtractor::is_rendering_export() || empty($parsed_block['blockName'])) {
             return $pre_render;
         }
 
@@ -54,7 +62,7 @@ class GEOOPT_Review
             return $pre_render;
         }
 
-        $geo_evaluation = GEOOPT_Helper::get_geo_evaluation($post_id);
+        $geo_evaluation = Evaluation::get($post_id);
         if (empty($geo_evaluation['needs_review'])) {
             return $pre_render;
         }
@@ -64,8 +72,8 @@ class GEOOPT_Review
         }
 
         $target_blocks = array_filter([
-            GEOOPT::get_option('summary_block_name', ''),
-            GEOOPT::get_option('faq_block_name', ''),
+            Plugin::get_option('summary_block_name', ''),
+            Plugin::get_option('faq_block_name', ''),
         ]);
 
         if (in_array($parsed_block['blockName'], $target_blocks, true)) {
@@ -77,7 +85,7 @@ class GEOOPT_Review
 
     public function admin_filter_unreviewed_block($block_content, $block)
     {
-        if (GEOOPT_Helper::is_rendering_export() || empty($block_content) || empty($block['blockName'])) {
+        if (ContentExtractor::is_rendering_export() || empty($block_content) || empty($block['blockName'])) {
             return $block_content;
         }
 
@@ -86,14 +94,14 @@ class GEOOPT_Review
             return $block_content;
         }
 
-        $geo_evaluation = GEOOPT_Helper::get_geo_evaluation($post_id);
+        $geo_evaluation = Evaluation::get($post_id);
         if (empty($geo_evaluation['needs_review'])) {
             return $block_content;
         }
 
         $target_blocks = array_filter([
-            GEOOPT::get_option('summary_block_name', ''),
-            GEOOPT::get_option('faq_block_name', ''),
+            Plugin::get_option('summary_block_name', ''),
+            Plugin::get_option('faq_block_name', ''),
         ]);
 
         if (in_array($block['blockName'], $target_blocks, true)) {
@@ -101,11 +109,12 @@ class GEOOPT_Review
                 return '';
             }
 
-            $badge = '<div class="geo-unreviewed-badge" data-llm-ignore data-nosnippet>'
+            // Style inline volontaire : Gutenberg rend les blocs dans une iframe éditeur où public/style.css n'est pas chargé.
+            $badge = '<div class="geo-unreviewed-badge" style="display: inline-block; margin-bottom: 6px; border-radius: 4px; background: #fff3cd; border: 1px dashed #d97706; padding: 4px 10px; font-size: 11px; font-weight: 600; color: #92400e;" data-llm-ignore data-nosnippet>'
                 . '⚠️ Aperçu Éditeur : Bloc en attente de relecture'
                 . '</div>';
 
-            return '<div class="geo-unreviewed-wrapper">'
+            return '<div class="geo-unreviewed-wrapper" style="position: relative; border: 1px dashed #d97706; border-radius: 6px; padding: 8px; background: rgba(255, 243, 205, 0.18);">'
                 . $badge . $block_content
                 . '</div>';
         }
@@ -113,5 +122,3 @@ class GEOOPT_Review
         return $block_content;
     }
 }
-
-new GEOOPT_Review();

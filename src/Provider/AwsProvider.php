@@ -1,13 +1,20 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer\Provider;
 
-use Aws\BedrockAgent\BedrockAgentClient;
 use Aws\BedrockAgentRuntime\BedrockAgentRuntimeClient;
+use Aws\BedrockAgent\BedrockAgentClient;
 use Aws\BedrockRuntime\BedrockRuntimeClient;
 use Aws\S3\S3Client;
+use GeoOptimizer\Helper;
+use GeoOptimizer\Plugin;
+use GeoOptimizer\Service\TokenTracker;
 
-class GEOOPT_AWS_Provider implements GEOOPT_Provider {
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class AwsProvider implements ProviderInterface {
 
     private $bedrock_agent_runtime_client;
     private $bedrock_runtime_client;
@@ -16,10 +23,8 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
 
     public function __construct()
     {
-        if (!class_exists('Aws\Bedrock\BedrockClient')) {
-            require GEOOPT_DIR . '/vendor/autoload.php';
+
         }
-    }
 
     /**
      * Supprime par lots (max 200 objets par appel AJAX, parallélisés par 25 via deleteObject)
@@ -27,7 +32,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function purge_all_pages(?string $next_token = null): array
     {
-        $bucket = trim((string) GEOOPT::get_option('s3_bucket'));
+        $bucket = trim((string) Plugin::get_option('s3_bucket'));
         $prefix = $this->get_normalized_prefix();
 
         if (empty($bucket)) {
@@ -99,16 +104,16 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
 
     public function retrieve(string $post_url, string $summary, int $number_of_results = 2): array
     {
-        $post_url = GEOOPT_Helper::normalize_prod_url($post_url);
+        $post_url = Helper::normalize_prod_url($post_url);
         $post_id  = url_to_postid($post_url);
-        $lang     = GEOOPT_Helper::get_post_language($post_id);
+        $lang     = Helper::get_post_language($post_id);
 
         $related_context = [];
         $agent_runtime   = $this->get_bedrock_agent_runtime_client();
         $query_text      = mb_substr($summary, 0, 900);
 
         $retrieve_response = $agent_runtime->retrieve([
-            'knowledgeBaseId' => GEOOPT::get_option('kb_id'),
+            'knowledgeBaseId' => Plugin::get_option('kb_id'),
             'retrievalQuery'  => ['text' => $query_text],
             'retrievalConfiguration' => [
                 'managedSearchConfiguration' => [
@@ -153,7 +158,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function upsert_page(int $post_id, string $label, string $content, array $metadata): string
     {
-        $bucket = trim((string) GEOOPT::get_option('s3_bucket'));
+        $bucket = trim((string) Plugin::get_option('s3_bucket'));
         $prefix = $this->get_normalized_prefix();
 
         if (empty($bucket)) {
@@ -209,7 +214,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function delete_page(int $post_id): int
     {
-        $bucket = trim((string) GEOOPT::get_option('s3_bucket'));
+        $bucket = trim((string) Plugin::get_option('s3_bucket'));
         $prefix = $this->get_normalized_prefix();
 
         if (empty($bucket)) {
@@ -239,8 +244,8 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function trigger_sync(): array
     {
-        $kb_id = trim((string) GEOOPT::get_option('kb_id'));
-        $ds_id = trim((string) GEOOPT::get_option('ds_id'));
+        $kb_id = trim((string) Plugin::get_option('kb_id'));
+        $ds_id = trim((string) Plugin::get_option('ds_id'));
 
         if (empty($kb_id) || empty($ds_id)) {
             throw new \Exception('Knowledge Base ID ou Data Source ID manquant.');
@@ -273,8 +278,8 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function get_sync_status(): ?array
     {
-        $kb_id = trim((string) GEOOPT::get_option('kb_id'));
-        $ds_id = trim((string) GEOOPT::get_option('ds_id'));
+        $kb_id = trim((string) Plugin::get_option('kb_id'));
+        $ds_id = trim((string) Plugin::get_option('ds_id'));
 
         if (empty($kb_id) || empty($ds_id)) {
             return null;
@@ -310,8 +315,8 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
      */
     public function count_indexed_documents(): ?int
     {
-        $kb_id = trim((string) GEOOPT::get_option('kb_id'));
-        $ds_id = trim((string) GEOOPT::get_option('ds_id'));
+        $kb_id = trim((string) Plugin::get_option('kb_id'));
+        $ds_id = trim((string) Plugin::get_option('ds_id'));
 
         if (empty($kb_id) || empty($ds_id)) {
             return null;
@@ -358,7 +363,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
 
     private function get_normalized_prefix(): string
     {
-        $prefix = trim((string) GEOOPT::get_option('s3_prefix', 'pages/'), '/');
+        $prefix = trim((string) Plugin::get_option('s3_prefix', 'pages/'), '/');
         return $prefix !== '' ? $prefix . '/' : 'pages/';
     }
 
@@ -369,7 +374,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
         }
 
         $runtime = $this->get_bedrock_runtime_client();
-        $modelId = GEOOPT::get_option('model', 'eu.anthropic.claude-sonnet-4-6');
+        $modelId = Plugin::get_option('model', 'eu.anthropic.claude-sonnet-4-6');
 
         $args = [
             'modelId'         => $modelId,
@@ -387,7 +392,7 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
         $output_tokens = (int) ($output['usage']['outputTokens'] ?? 0);
         $total_tokens  = (int) ($output['usage']['totalTokens'] ?? ($input_tokens + $output_tokens));
 
-        GEOOPT_Helper::record_token_usage($input_tokens, $output_tokens, $total_tokens, $modelId);
+        TokenTracker::record($input_tokens, $output_tokens, $total_tokens, $modelId);
 
         $text = $output['output']['message']['content'][0]['text'] ?? '';
 
@@ -406,9 +411,9 @@ class GEOOPT_AWS_Provider implements GEOOPT_Provider {
 
     public function get_credentials(): array
     {
-        $access_key = GEOOPT_Helper::decrypt_secret(GEOOPT::get_option('aws_access_key_id', ''));
-        $secret_key = GEOOPT_Helper::decrypt_secret(GEOOPT::get_option('aws_secret_access_key', ''));
-        $region     = GEOOPT::get_option('aws_region', 'eu-west-1');
+        $access_key = Helper::decrypt_secret(Plugin::get_option('aws_access_key_id', ''));
+        $secret_key = Helper::decrypt_secret(Plugin::get_option('aws_secret_access_key', ''));
+        $region     = Plugin::get_option('aws_region', 'eu-west-1');
 
         if (empty($access_key) || empty($secret_key) || empty($region)) {
             throw new \Exception('Identifiants AWS non renseignés.');

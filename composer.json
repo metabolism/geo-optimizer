@@ -1,7 +1,7 @@
 {
   "name": "metabolism/geo-optimizer",
   "type": "wordpress-plugin",
-  "version": "0.0.1",
+  "version": "0.2.0",
   "authors": [
     {
       "name": "Jérome Barbato",
@@ -9,9 +9,23 @@
       "homepage": "https://github.com/jerome-barbato"
     }
   ],
-  "license": "MIT",
-  "description": "Optimisation GEO avec VectorDB (Résumé synthétique, FAQ et détection des divergences).",
-  "keywords": ["plugin","wordpress","geo"],
+  "license": "GPL-3.0-or-later",
+  "description": "Optimisation GEO & SEO avec VectorDB (Résumé synthétique, FAQ, détection des divergences, llms.txt et exposition Markdown).",
+  "keywords": [
+    "plugin",
+    "wordpress",
+    "geo",
+    "rag",
+    "llms-txt"
+  ],
+  "autoload": {
+    "psr-4": {
+      "GeoOptimizer\\": "src/"
+    },
+    "files": [
+      "src/functions.php"
+    ]
+  },
   "extra": {
     "branch-alias": {
       "dev-1.0.x": "1.0.x-dev"
@@ -25,11 +39,13 @@
     ]
   },
   "require": {
+    "php": ">=8.1",
     "guzzlehttp/guzzle": "^7.0",
     "aws/aws-sdk-php": "^3.402",
     "league/html-to-markdown": "^5.2"
   },
   "scripts": {
+    "test": "@php tests/run.php",
     "post-install-cmd": [
       "Aws\\Script\\Composer\\Composer::removeUnusedServices"
     ],

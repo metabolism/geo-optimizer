@@ -1,8 +1,15 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Metabox
+use GeoOptimizer\Service\Evaluation;
+use GeoOptimizer\Service\VectorIndexer;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Metabox
 {
     private array $ai_disclosure_levels = [
         ''              => 'Non spécifié',
@@ -13,12 +20,40 @@ class GEOOPT_Metabox
 
     public function __construct()
     {
-        if (!is_admin() || !GEOOPT::is_enabled()) {
+        if (!is_admin() || !Plugin::is_enabled()) {
             return;
         }
 
         add_action('add_meta_boxes', [$this, 'add_meta_boxes']);
         add_action('save_post', [$this, 'verify_blocks_on_save'], 20, 2);
+        add_action('wp_ajax_geo_opt_toggle_llmstxt', [$this, 'ajax_toggle_llmstxt']);
+    }
+
+    /**
+     * AJAX : Sauvegarde immédiate de l'opt-in /llms.txt sans attendre la mise à jour complète du post.
+     */
+    public function ajax_toggle_llmstxt(): void
+    {
+        check_ajax_referer('geo-opt', 'nonce');
+
+        $post_id = intval($_POST['post_id'] ?? 0);
+        $post    = get_post($post_id);
+
+        if (!$post) {
+            wp_send_json_error(['message' => 'Post introuvable.'], 404);
+        }
+
+        if (!current_user_can('edit_post', $post_id)) {
+            wp_send_json_error(['message' => 'Autorisation refusée.'], 403);
+        }
+
+        $include = filter_var($_POST['include'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        update_post_meta($post_id, '_geo_include_in_llmstxt', $include ? '1' : '');
+        Evaluation::set($post_id, ['include_in_llmstxt' => $include]);
+        Plugin::instance()->service(LlmsTxt::class)->flush_llmstxt_cache();
+
+        wp_send_json_success(['include_in_llmstxt' => $include]);
     }
 
     public function verify_blocks_on_save($post_id, $post): void
@@ -31,7 +66,7 @@ class GEOOPT_Metabox
             return;
         }
 
-        if (!in_array($post->post_type, (array) GEOOPT::get_option('post_types', []), true)) {
+        if (!in_array($post->post_type, (array) Plugin::get_option('post_types', []), true)) {
             return;
         }
 
@@ -53,8 +88,8 @@ class GEOOPT_Metabox
             update_post_meta($post_id, '_geo_include_in_llmstxt', $geo_include_in_llmstxt);
         }
 
-        $summary_block_name = GEOOPT::get_option('summary_block_name');
-        $faq_block_name     = GEOOPT::get_option('faq_block_name');
+        $summary_block_name = Plugin::get_option('summary_block_name');
+        $faq_block_name     = Plugin::get_option('faq_block_name');
 
         $blocks      = parse_blocks($post->post_content);
         $has_summary = false;
@@ -71,21 +106,22 @@ class GEOOPT_Metabox
 
         $seo_title    = get_post_meta($post_id, '_yoast_wpseo_title', true);
         $seo_metadesc = get_post_meta($post_id, '_yoast_wpseo_metadesc', true);
-        $saved_hash   = GEOOPT_Helper::get_hash($post);
-        $current_hash = GEOOPT_Helper::generate_hash($post);
+        $saved_hash   = Evaluation::get_hash($post);
+        $current_hash = Evaluation::generate_hash($post);
 
-        GEOOPT_Helper::set_geo_evaluation($post_id, [
-            'has_summary'      => $has_summary,
-            'has_faq'          => $has_faq,
-            'has_seo_title'    => !empty($seo_title),
-            'has_seo_metadesc' => !empty($seo_metadesc),
-            'is_outdated'      => $saved_hash != $current_hash,
+        Evaluation::set($post_id, [
+            'has_summary'        => $has_summary,
+            'has_faq'            => $has_faq,
+            'has_seo_title'      => !empty($seo_title),
+            'has_seo_metadesc'   => !empty($seo_metadesc),
+            'include_in_llmstxt' => (bool) get_post_meta($post_id, '_geo_include_in_llmstxt', true),
+            'is_outdated'        => $saved_hash != $current_hash,
         ]);
     }
 
     public function add_meta_boxes(): void
     {
-        foreach ((array) GEOOPT::get_option('post_types', []) as $post_type) {
+        foreach ((array) Plugin::get_option('post_types', []) as $post_type) {
             add_meta_box(
                 'geoopt_calculator',
                 __('GEO Optimizer', 'geo-optimizer'),
@@ -101,13 +137,13 @@ class GEOOPT_Metabox
     {
         $post = get_post();
 
-        $eval                   = get_geo_evaluation($post->ID);
-        $current_level          = GEOOPT::get_disclosure_level($post->ID);
+        $eval                   = Evaluation::get($post->ID);
+        $current_level          = Plugin::get_disclosure_level($post->ID);
         $geo_custom_prompt      = get_post_meta($post->ID, '_geo_custom_prompt', true);
         $geo_include_in_llmstxt = get_post_meta($post->ID, '_geo_include_in_llmstxt', true);
 
         $vector_synced_at = get_post_meta($post->ID, '_geoopt_vector_synced_at', true);
-        $is_indexable     = GEOOPT_Vector_Indexer::is_indexable($post);
+        $is_indexable     = VectorIndexer::is_indexable($post);
 
         if (!$is_indexable) {
             $vector_status = 'excluded';
@@ -152,11 +188,11 @@ class GEOOPT_Metabox
 
             <!-- 3. Checklist d'état -->
             <div class="geo-status-checklist">
-                <a href="#" data-target-block="<?php echo esc_attr(GEOOPT::get_option('summary_block_name')); ?>" class="geo-check-item <?php echo $eval['has_summary'] ? 'is-valid' : 'is-missing'; ?>">
+                <a href="#" data-target-block="<?php echo esc_attr(Plugin::get_option('summary_block_name')); ?>" class="geo-check-item <?php echo $eval['has_summary'] ? 'is-valid' : 'is-missing'; ?>">
                     <span class="dashicons <?php echo $eval['has_summary'] ? 'dashicons-yes-alt' : 'dashicons-dismiss'; ?>"></span>
                     <span>Bloc Résumé</span>
                 </a>
-                <a href="#" data-target-block="<?php echo esc_attr(GEOOPT::get_option('faq_block_name')); ?>" class="geo-check-item <?php echo $eval['has_faq'] ? 'is-valid' : 'is-missing'; ?>">
+                <a href="#" data-target-block="<?php echo esc_attr(Plugin::get_option('faq_block_name')); ?>" class="geo-check-item <?php echo $eval['has_faq'] ? 'is-valid' : 'is-missing'; ?>">
                     <span class="dashicons <?php echo $eval['has_faq'] ? 'dashicons-yes-alt' : 'dashicons-dismiss'; ?>"></span>
                     <span>Bloc FAQ</span>
                 </a>
@@ -185,7 +221,7 @@ class GEOOPT_Metabox
                     <span class="dashicons <?= esc_attr($v_icon) ?>"></span>
                     <span class="geo-flex-1"><?= esc_html($v_label) ?></span>
 
-                    <?php if ($is_indexable && !empty(GEOOPT::get_option('s3_bucket')) && current_user_can('edit_post', $post->ID)): ?>
+                    <?php if ($is_indexable && !empty(Plugin::get_option('s3_bucket')) && current_user_can('edit_post', $post->ID)): ?>
                         <button type="button" class="button-link geo-sync-single-link" id="btn-geo-sync-single">
                             <?= $vector_status === 'valid' ? 'Resynchroniser' : 'Synchroniser' ?>
                         </button>
@@ -245,8 +281,13 @@ class GEOOPT_Metabox
                 </button>
 
                 <div id="geo-generation-spinner" class="geo-generation-spinner">
-                    <span class="spinner is-active"></span>
-                    <span>Analyse IA en cours...</span>
+                    <div class="geo-progress-track geo-progress-track--attached">
+                        <div id="geo-generation-progress-bar" class="geo-progress-bar"></div>
+                    </div>
+                    <div class="geo-gen-progress-header">
+                        <span class="spinner is-active"></span>
+                        <span id="geo-generation-status-label">Analyse IA en cours...</span>
+                    </div>
                 </div>
             </div>
 
@@ -266,5 +307,3 @@ class GEOOPT_Metabox
         <?php
     }
 }
-
-new GEOOPT_Metabox();

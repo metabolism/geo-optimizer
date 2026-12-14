@@ -1,8 +1,15 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Schema
+use GeoOptimizer\Service\ContentExtractor;
+use GeoOptimizer\Service\Evaluation;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Schema
 {
     public function __construct()
     {
@@ -22,7 +29,7 @@ class GEOOPT_Schema
             return $graph;
         }
 
-        $evaluation = get_geo_evaluation($post_id);
+        $evaluation = Evaluation::get($post_id);
         if (!empty($evaluation['needs_review'])) {
             return $graph;
         }
@@ -32,16 +39,16 @@ class GEOOPT_Schema
             return $graph;
         }
 
-        $faq_block = GEOOPT::get_option('faq_block_name', 'acf/geo-faq');
+        $faq_block = Plugin::get_option('faq_block_name', 'acf/geo-faq');
         $blocks    = parse_blocks($post->post_content);
         $questions = [];
 
         foreach ($blocks as $block) {
             if (($block['blockName'] ?? '') === $faq_block && !empty($block['attrs']['data'])) {
                 $data           = $block['attrs']['data'];
-                $repeater_field = GEOOPT::get_option('acf_faq_repeater_field', 'items');
-                $title_field    = GEOOPT::get_option('acf_faq_q_field', 'title');
-                $answer_field   = GEOOPT::get_option('acf_faq_a_field', 'description');
+                $repeater_field = Plugin::get_option('acf_faq_repeater_field', 'items');
+                $title_field    = Plugin::get_option('acf_faq_q_field', 'title');
+                $answer_field   = Plugin::get_option('acf_faq_a_field', 'description');
 
                 $count = (int) ($data[$repeater_field] ?? 0);
 
@@ -105,7 +112,7 @@ class GEOOPT_Schema
             return;
         }
 
-        $level = GEOOPT::get_disclosure_level(get_the_ID());
+        $level = Plugin::get_disclosure_level(get_the_ID());
 
         if (in_array($level, ['human-only', 'ai-assisted', 'ai-autonomous'], true)) {
             echo '<meta name="ai-disclosure" content="' . esc_attr($level) . '">' . "\n";
@@ -114,7 +121,7 @@ class GEOOPT_Schema
 
     public function process_block_data($parsed_block)
     {
-        if (is_admin() || GEOOPT_Helper::is_rendering_export() || empty($parsed_block['blockName'])) {
+        if (is_admin() || ContentExtractor::is_rendering_export() || empty($parsed_block['blockName'])) {
             return $parsed_block;
         }
 
@@ -123,9 +130,9 @@ class GEOOPT_Schema
             return $parsed_block;
         }
 
-        $evaluation    = get_geo_evaluation($post_id);
-        $summary_block = GEOOPT::get_option('summary_block_name', 'acf/geo-resume');
-        $faq_block     = GEOOPT::get_option('faq_block_name', 'acf/geo-faq');
+        $evaluation    = Evaluation::get($post_id);
+        $summary_block = Plugin::get_option('summary_block_name', 'acf/geo-resume');
+        $faq_block     = Plugin::get_option('faq_block_name', 'acf/geo-faq');
 
         if (!in_array($parsed_block['blockName'], [$summary_block, $faq_block], true)) {
             $attributes = sprintf(' ai-disclosure="%s"', esc_attr('human-only'));
@@ -139,7 +146,12 @@ class GEOOPT_Schema
             }
         }
 
-        $parsed_block['attrs']['attributes'] = ($parsed_block['attrs']['attributes'] ?? '') . $attributes;
+        $existing_attrs = $parsed_block['attrs']['attributes'] ?? '';
+        if (!is_string($existing_attrs)) {
+            return $parsed_block;
+        }
+
+        $parsed_block['attrs']['attributes'] = $existing_attrs . $attributes;
 
         return $parsed_block;
     }
@@ -151,8 +163,8 @@ class GEOOPT_Schema
             return $data;
         }
 
-        $level       = GEOOPT::get_disclosure_level($post_id);
-        $evaluation  = get_geo_evaluation($post_id);
+        $level       = Plugin::get_disclosure_level($post_id);
+        $evaluation  = Evaluation::get($post_id);
         $has_ai_eval = (!empty($evaluation['has_summary']) || !empty($evaluation['has_faq'])) && empty($evaluation['needs_review']);
 
         // Si la page n'a ni niveau déclaré explicite ni blocs IA validés, on ne modifie pas le schéma Yoast
@@ -206,5 +218,3 @@ class GEOOPT_Schema
         return $data;
     }
 }
-
-new GEOOPT_Schema();

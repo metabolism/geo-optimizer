@@ -1,8 +1,16 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Markdown_Negotiation
+use GeoOptimizer\Service\ContentExtractor;
+use GeoOptimizer\Service\Evaluation;
+use GeoOptimizer\Service\VectorIndexer;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class MarkdownNegotiation
 {
     private ?\WP_Post $matched_md_post = null;
 
@@ -24,7 +32,42 @@ class GEOOPT_Markdown_Negotiation
 
     public static function is_feature_enabled(): bool
     {
-        return !empty(GEOOPT::get_option('enable_markdown_negotiation', 1));
+        return !empty(Plugin::get_option('enable_markdown_negotiation', 1));
+    }
+
+    /**
+     * Génère l'URL de la version Markdown (.md) d'un contenu WordPress.
+     */
+    public static function get_md_permalink($post = 0): string
+    {
+        $post = get_post($post);
+        if (!($post instanceof \WP_Post)) {
+            return '';
+        }
+
+        $permalink = get_permalink($post);
+        if (!$permalink) {
+            return '';
+        }
+
+        // Fallback si les permaliens "en dur" ne sont pas activés (?p=123 ou ?page_id=123)
+        if (str_contains($permalink, '?')) {
+            $md_url = add_query_arg('format', 'markdown', $permalink);
+            return (string) apply_filters('geoopt_md_permalink', $md_url, $post, $permalink);
+        }
+
+        $home_untrailed = untrailingslashit(home_url());
+        $perm_untrailed = untrailingslashit($permalink);
+
+        if (self::is_front_page_post($post, $perm_untrailed, $home_untrailed)) {
+            $md_url = $perm_untrailed . '/index.md';
+        } elseif (str_ends_with($perm_untrailed, '.html')) {
+            $md_url = substr($perm_untrailed, 0, -5) . '.md';
+        } else {
+            $md_url = $perm_untrailed . '.md';
+        }
+
+        return (string) apply_filters('geoopt_md_permalink', $md_url, $post, $permalink);
     }
 
     /**
@@ -37,7 +80,7 @@ class GEOOPT_Markdown_Negotiation
             return false;
         }
 
-        if (!GEOOPT_Vector_Indexer::is_indexable($post)) {
+        if (!VectorIndexer::is_indexable($post)) {
             return false;
         }
 
@@ -50,7 +93,7 @@ class GEOOPT_Markdown_Negotiation
     public static function render_post_markdown(\WP_Post $post): string
     {
         $canonical_url = (string) get_permalink($post->ID);
-        $body_md       = GEOOPT_Helper::get_clean_markdown($post, true, true);
+        $body_md       = ContentExtractor::get_clean_markdown($post, true, true);
 
         return self::build_markdown_document($post, $canonical_url, $body_md);
     }
@@ -95,10 +138,17 @@ class GEOOPT_Markdown_Negotiation
                 $post = get_post($resolved_id);
             } else {
                 $front_id = (int) get_option('page_on_front');
-                if ($front_id > 0 && $lang_slug !== '' && function_exists('pll_get_post')) {
-                    $tr_id = (int) pll_get_post($front_id, $lang_slug);
-                    if ($tr_id > 0) {
-                        $front_id = $tr_id;
+                if ($front_id > 0 && $lang_slug !== '') {
+                    if (function_exists('pll_get_post')) {
+                        $tr_id = (int) pll_get_post($front_id, $lang_slug);
+                        if ($tr_id > 0) {
+                            $front_id = $tr_id;
+                        }
+                    } elseif (has_filter('wpml_object_id')) {
+                        $tr_id = (int) apply_filters('wpml_object_id', $front_id, get_post_type($front_id) ?: 'page', false, $lang_slug);
+                        if ($tr_id > 0) {
+                            $front_id = $tr_id;
+                        }
                     }
                 }
                 $post = $front_id > 0 ? get_post($front_id) : null;
@@ -115,10 +165,9 @@ class GEOOPT_Markdown_Negotiation
             if ($resolved_id > 0) {
                 $post = get_post($resolved_id);
             } else {
-                $viewable_types = GEOOPT_Helper::get_viewable_post_types();
+                $viewable_types = Helper::get_viewable_post_types();
                 $found          = get_page_by_path($clean_rel, OBJECT, $viewable_types);
                 if (!($found instanceof \WP_Post) && str_contains($clean_rel, '/')) {
-                    // Gestion d'un éventuel préfixe de langue (/fr/ma-page -> ma-page)
                     $without_lang = preg_replace('#^[a-z]{2}(?:-[a-z]{2})?/#i', '', $clean_rel);
                     if ($without_lang && $without_lang !== $clean_rel) {
                         $found = get_page_by_path($without_lang, OBJECT, $viewable_types);
@@ -148,7 +197,7 @@ class GEOOPT_Markdown_Negotiation
             return;
         }
 
-        $md_url = get_md_permalink($post->ID);
+        $md_url = self::get_md_permalink($post);
         if ($md_url === '') {
             return;
         }
@@ -179,7 +228,7 @@ class GEOOPT_Markdown_Negotiation
             return;
         }
 
-        $markdown_url   = get_md_permalink($post->ID);
+        $markdown_url   = self::get_md_permalink($post);
         $llms_txt_url   = home_url('/llms.txt');
         $explicit_query = isset($_GET['format']) && strtolower(sanitize_key(wp_unslash($_GET['format']))) === 'markdown';
         $accept_header  = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
@@ -262,10 +311,10 @@ class GEOOPT_Markdown_Negotiation
     {
         $title      = html_entity_decode(wp_strip_all_tags(get_the_title($post)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $site_name  = html_entity_decode(wp_strip_all_tags(get_bloginfo('name')), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $lang       = GEOOPT_Helper::get_post_language($post->ID);
+        $lang       = Helper::get_post_language($post->ID);
         $published  = (string) get_post_time('c', true, $post);
         $modified   = (string) get_post_modified_time('c', true, $post);
-        $disclosure = GEOOPT::get_disclosure_level($post->ID);
+        $disclosure = Plugin::get_disclosure_level($post->ID);
 
         $summary = (string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
         if ($summary === '' && !empty($post->post_excerpt)) {
@@ -282,7 +331,7 @@ class GEOOPT_Markdown_Negotiation
             'updated_at'    => $modified,
         ];
 
-        $eval = GEOOPT_Helper::get_geo_evaluation($post->ID);
+        $eval = Evaluation::get($post->ID);
         if (empty($eval['needs_review']) && !empty($eval['validated_at'])) {
             $meta['last_verified'] = $eval['validated_at'];
         }
@@ -314,7 +363,6 @@ class GEOOPT_Markdown_Negotiation
 
         $body_md = trim((string) apply_filters('geoopt_markdown_document_body', $body_md, $post, $meta));
 
-        // Ajoute le titre H1 en tête du document uniquement si le contenu ne commence pas déjà par un H1 (ex: bloc Hero)
         $heading_prefix = (!str_starts_with(ltrim($body_md), '# ') && $title !== '')
             ? '# ' . $title . "\n\n"
             : '';
@@ -323,6 +371,41 @@ class GEOOPT_Markdown_Negotiation
 
         return (string) apply_filters('geoopt_markdown_document', $document, $post, $meta);
     }
-}
 
-new GEOOPT_Markdown_Negotiation();
+    /**
+     * Détermine si le post correspond à la page d'accueil (y compris ses traductions Polylang/WPML)
+     * sans confondre un slug court (ex: /rh/) avec une racine de langue (/fr/).
+     */
+    private static function is_front_page_post(\WP_Post $post, string $perm_untrailed, string $home_untrailed): bool
+    {
+        if ($perm_untrailed === $home_untrailed) {
+            return true;
+        }
+
+        $front_id = (int) get_option('page_on_front');
+        if ($front_id <= 0) {
+            return false;
+        }
+
+        if ($post->ID === $front_id) {
+            return true;
+        }
+
+        if (function_exists('pll_get_post_translations')) {
+            $translations = pll_get_post_translations($front_id);
+            if (is_array($translations) && in_array($post->ID, array_map('intval', $translations), true)) {
+                return true;
+            }
+        }
+
+        if (has_filter('wpml_object_id')) {
+            $lang     = Helper::get_post_language($post->ID);
+            $tr_front = (int) apply_filters('wpml_object_id', $front_id, get_post_type($front_id) ?: 'page', false, $lang);
+            if ($tr_front > 0 && $tr_front === $post->ID) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

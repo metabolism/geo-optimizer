@@ -1,8 +1,12 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer\Provider;
 
-interface GEOOPT_Provider {
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+interface ProviderInterface {
 
     /**
      * Vide intégralement le stockage/index vectoriel du provider (paginé).

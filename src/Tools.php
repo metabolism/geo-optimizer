@@ -1,8 +1,15 @@
 <?php
 
-if (!defined('ABSPATH')) exit;
+namespace GeoOptimizer;
 
-class GEOOPT_Tools
+use GeoOptimizer\Service\TokenTracker;
+use GeoOptimizer\Service\VectorIndexer;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Tools
 {
     public function __construct()
     {
@@ -25,16 +32,16 @@ class GEOOPT_Tools
 
     public function render_tools_page(): void
     {
-        $post_types = GEOOPT_Vector_Indexer::get_indexable_post_types();
-        $kb_id      = GEOOPT::get_option('kb_id', '');
-        $ds_id      = GEOOPT::get_option('ds_id', '');
-        $bucket     = GEOOPT::get_option('s3_bucket', '');
+        $post_types = VectorIndexer::get_indexable_post_types();
+        $kb_id      = Plugin::get_option('kb_id', '');
+        $ds_id      = Plugin::get_option('ds_id', '');
+        $bucket     = Plugin::get_option('s3_bucket', '');
         $configured = !empty($kb_id) && !empty($ds_id) && !empty($bucket);
 
         $last_job    = get_option('geoopt_last_ingestion_job', null);
         $kb_dirty    = (bool) get_option('geoopt_kb_dirty', false);
-        $next_cron   = wp_next_scheduled(GEOOPT_Vector_Indexer::CRON_HOOK);
-        $usage_stats = GEOOPT_Helper::get_token_usage_stats();
+        $next_cron   = wp_next_scheduled(VectorIndexer::CRON_HOOK);
+        $usage_stats = TokenTracker::get_stats();
         $usage_cost  = '$' . number_format($usage_stats['estimated_cost_usd'], $usage_stats['estimated_cost_usd'] < 1 ? 3 : 2, '.', '');
 
         $all_indexable_ids = [];
@@ -220,5 +227,3 @@ class GEOOPT_Tools
         <?php
     }
 }
-
-new GEOOPT_Tools();

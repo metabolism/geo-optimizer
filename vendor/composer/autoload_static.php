@@ -6,10 +6,6 @@ namespace Composer\Autoload;
 
 class ComposerStaticInit89ebd84ad769af1a642e56fd6acec3d8
 {
-    public static $files = array (
-        'd2901948583e3f84e06f8ee33d2e2322' => __DIR__ . '/../..' . '/src/functions.php',
-    );
-
     public static $prefixLengthsPsr4 = array (
         'L' => 
         array (
@@ -34,6 +30,59 @@ class ComposerStaticInit89ebd84ad769af1a642e56fd6acec3d8
 
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
+        'GeoOptimizer\\Generation' => __DIR__ . '/../..' . '/src/Generation.php',
+        'GeoOptimizer\\Helper' => __DIR__ . '/../..' . '/src/Helper.php',
+        'GeoOptimizer\\Listing' => __DIR__ . '/../..' . '/src/Listing.php',
+        'GeoOptimizer\\LlmsTxt' => __DIR__ . '/../..' . '/src/LlmsTxt.php',
+        'GeoOptimizer\\MarkdownNegotiation' => __DIR__ . '/../..' . '/src/MarkdownNegotiation.php',
+        'GeoOptimizer\\Media' => __DIR__ . '/../..' . '/src/Media.php',
+        'GeoOptimizer\\Metabox' => __DIR__ . '/../..' . '/src/Metabox.php',
+        'GeoOptimizer\\Plugin' => __DIR__ . '/../..' . '/src/Plugin.php',
+        'GeoOptimizer\\Post' => __DIR__ . '/../..' . '/src/Post.php',
+        'GeoOptimizer\\Provider\\AwsProvider' => __DIR__ . '/../..' . '/src/Provider/AwsProvider.php',
+        'GeoOptimizer\\Provider\\ProviderInterface' => __DIR__ . '/../..' . '/src/Provider/ProviderInterface.php',
+        'GeoOptimizer\\Provider\\TestProvider' => __DIR__ . '/../..' . '/src/Provider/TestProvider.php',
+        'GeoOptimizer\\Review' => __DIR__ . '/../..' . '/src/Review.php',
+        'GeoOptimizer\\Schema' => __DIR__ . '/../..' . '/src/Schema.php',
+        'GeoOptimizer\\Service\\ContentExtractor' => __DIR__ . '/../..' . '/src/Service/ContentExtractor.php',
+        'GeoOptimizer\\Service\\Evaluation' => __DIR__ . '/../..' . '/src/Service/Evaluation.php',
+        'GeoOptimizer\\Service\\TokenTracker' => __DIR__ . '/../..' . '/src/Service/TokenTracker.php',
+        'GeoOptimizer\\Service\\VectorIndexer' => __DIR__ . '/../..' . '/src/Service/VectorIndexer.php',
+        'GeoOptimizer\\Settings' => __DIR__ . '/../..' . '/src/Settings.php',
+        'GeoOptimizer\\Tools' => __DIR__ . '/../..' . '/src/Tools.php',
+        'League\\HTMLToMarkdown\\Backticks' => __DIR__ . '/..' . '/league/html-to-markdown/src/Backticks.php',
+        'League\\HTMLToMarkdown\\Coerce' => __DIR__ . '/..' . '/league/html-to-markdown/src/Coerce.php',
+        'League\\HTMLToMarkdown\\Configuration' => __DIR__ . '/..' . '/league/html-to-markdown/src/Configuration.php',
+        'League\\HTMLToMarkdown\\ConfigurationAwareInterface' => __DIR__ . '/..' . '/league/html-to-markdown/src/ConfigurationAwareInterface.php',
+        'League\\HTMLToMarkdown\\Converter\\BlockquoteConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/BlockquoteConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\CodeConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/CodeConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\CommentConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/CommentConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\ConverterInterface' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/ConverterInterface.php',
+        'League\\HTMLToMarkdown\\Converter\\DefaultConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/DefaultConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\DivConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/DivConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\EmphasisConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/EmphasisConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\HardBreakConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/HardBreakConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\HeaderConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/HeaderConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\HorizontalRuleConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/HorizontalRuleConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\ImageConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/ImageConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\LinkConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/LinkConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\ListBlockConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/ListBlockConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\ListItemConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/ListItemConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\ParagraphConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/ParagraphConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\PreformattedConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/PreformattedConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\TableConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/TableConverter.php',
+        'League\\HTMLToMarkdown\\Converter\\TextConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/Converter/TextConverter.php',
+        'League\\HTMLToMarkdown\\Element' => __DIR__ . '/..' . '/league/html-to-markdown/src/Element.php',
+        'League\\HTMLToMarkdown\\ElementInterface' => __DIR__ . '/..' . '/league/html-to-markdown/src/ElementInterface.php',
+        'League\\HTMLToMarkdown\\Environment' => __DIR__ . '/..' . '/league/html-to-markdown/src/Environment.php',
+        'League\\HTMLToMarkdown\\HtmlConverter' => __DIR__ . '/..' . '/league/html-to-markdown/src/HtmlConverter.php',
+        'League\\HTMLToMarkdown\\HtmlConverterInterface' => __DIR__ . '/..' . '/league/html-to-markdown/src/HtmlConverterInterface.php',
+        'League\\HTMLToMarkdown\\LinkSyntax' => __DIR__ . '/..' . '/league/html-to-markdown/src/LinkSyntax.php',
+        'League\\HTMLToMarkdown\\NoBreakSpaces' => __DIR__ . '/..' . '/league/html-to-markdown/src/NoBreakSpaces.php',
+        'League\\HTMLToMarkdown\\PreConverterInterface' => __DIR__ . '/..' . '/league/html-to-markdown/src/PreConverterInterface.php',
+        'League\\HTMLToMarkdown\\PrecedingMarkdown' => __DIR__ . '/..' . '/league/html-to-markdown/src/PrecedingMarkdown.php',
+        'League\\HTMLToMarkdown\\RawHtml' => __DIR__ . '/..' . '/league/html-to-markdown/src/RawHtml.php',
+        'League\\HTMLToMarkdown\\SiblingPositionCache' => __DIR__ . '/..' . '/league/html-to-markdown/src/SiblingPositionCache.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

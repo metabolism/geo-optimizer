@@ -33,15 +33,21 @@ TestRunner::run('VectorIndexer::build_kb_flat_txt formate en mono-ligne avec pon
     TestRunner::assertNotContains('/details', $built['txt']);
 });
 
-TestRunner::run('VectorIndexer::is_indexable vérifie statut, visibilité, mot de passe et noindex Yoast', function (): void {
-    $valid = WpTestStore::addPost(['ID' => 11, 'post_type' => 'page', 'post_status' => 'publish']);
-    $draft = WpTestStore::addPost(['ID' => 12, 'post_type' => 'page', 'post_status' => 'draft']);
-    $prot  = WpTestStore::addPost(['ID' => 13, 'post_type' => 'page', 'post_status' => 'publish', 'post_password' => 'secret']);
-    $att   = WpTestStore::addPost(['ID' => 14, 'post_type' => 'attachment', 'post_status' => 'publish']);
-    $noind = WpTestStore::addPost(['ID' => 15, 'post_type' => 'page', 'post_status' => 'publish']);
+TestRunner::run('VectorIndexer::is_indexable exige un post_type coché dans les réglages, contrairement à is_publicly_indexable', function (): void {
+    WpTestStore::setSettings(['post_types' => ['page']]);
+
+    $validPage     = WpTestStore::addPost(['ID' => 11, 'post_type' => 'page', 'post_status' => 'publish']);
+    $uncheckedPost = WpTestStore::addPost(['ID' => 16, 'post_type' => 'post', 'post_status' => 'publish']);
+    $draft         = WpTestStore::addPost(['ID' => 12, 'post_type' => 'page', 'post_status' => 'draft']);
+    $prot          = WpTestStore::addPost(['ID' => 13, 'post_type' => 'page', 'post_status' => 'publish', 'post_password' => 'secret']);
+    $att           = WpTestStore::addPost(['ID' => 14, 'post_type' => 'attachment', 'post_status' => 'publish']);
+    $noind         = WpTestStore::addPost(['ID' => 15, 'post_type' => 'page', 'post_status' => 'publish']);
     update_post_meta(15, '_yoast_wpseo_meta-robots-noindex', '1');
 
-    TestRunner::assertTrue(VectorIndexer::is_indexable($valid));
+    TestRunner::assertSame(['page'], VectorIndexer::get_indexable_post_types());
+    TestRunner::assertTrue(VectorIndexer::is_indexable($validPage));
+    TestRunner::assertFalse(VectorIndexer::is_indexable($uncheckedPost), 'Un post_type non coché ne doit pas être envoyé sur S3');
+    TestRunner::assertTrue(VectorIndexer::is_publicly_indexable($uncheckedPost), 'Un post_type public non coché reste éligible au .md public');
     TestRunner::assertFalse(VectorIndexer::is_indexable($draft));
     TestRunner::assertFalse(VectorIndexer::is_indexable($prot));
     TestRunner::assertFalse(VectorIndexer::is_indexable($att));

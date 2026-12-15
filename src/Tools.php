@@ -109,7 +109,7 @@ class Tools
 
                 <div class="geo-card-body">
                     <?php if (empty($post_types)): ?>
-                        <p>Aucun type de publication public détecté.</p>
+                        <p>Aucun type de publication sélectionné. Cochez les contenus à indexer dans <a href="<?= esc_url(admin_url('options-general.php?page=geo-optimizer-options')) ?>">Réglages → Geo optimizer</a>.</p>
                     <?php else: ?>
                         <table class="widefat striped geo-tools-table">
                             <thead>

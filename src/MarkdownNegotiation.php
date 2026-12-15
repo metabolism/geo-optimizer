@@ -81,7 +81,7 @@ class MarkdownNegotiation
             return false;
         }
 
-        if (!VectorIndexer::is_indexable($post)) {
+        if (!VectorIndexer::is_publicly_indexable($post)) {
             return false;
         }
 

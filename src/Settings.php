@@ -150,8 +150,8 @@ class Settings{
                 <!-- Carte 1 : Ciblage des contenus -->
                 <div class="geo-card">
                     <div class="geo-card-header">
-                        <h2>🎯 <?=__("Assistant IA dans l'éditeur", 'geo-optimizer')?></h2>
-                        <p><?=__("Sélectionnez les types de publications où afficher la barre latérale GEO Optimizer (insertion des blocs Résumé & FAQ). L'exposition Markdown (.md) reste active sur tous les contenus publics.", 'geo-optimizer')?></p>
+                        <h2>🎯 <?=__("Contenus ciblés (Assistant IA & Vector DB)", 'geo-optimizer')?></h2>
+                        <p><?=__("Sélectionnez les types de publications synchronisés sur S3 / Vector DB et disposant de l'assistant GEO Optimizer dans l'éditeur. L'exposition Markdown (.md) reste active sur tous les contenus publics.", 'geo-optimizer')?></p>
                     </div>
                     <div class="geo-card-body">
                         <div class="geo-toggle-group">

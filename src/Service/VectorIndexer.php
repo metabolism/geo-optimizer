@@ -42,18 +42,23 @@ class VectorIndexer
     }
 
     /**
-     * Liste des post_types éligibles à l'indexation VectorDB (par défaut tous les contenus publics visibles).
+     * Liste des post_types éligibles à l'indexation VectorDB S3 :
+     * strictement limitée aux types cochés dans les réglages du plugin (et publics/visibles).
      */
     public static function get_indexable_post_types(): array
     {
-        $types = Helper::get_viewable_post_types();
+        $selected = array_values(array_filter(array_map('sanitize_key', (array) Plugin::get_option('post_types', []))));
+        $viewable = Helper::get_viewable_post_types();
+        $types    = array_values(array_intersect($selected, $viewable));
+
         return (array) apply_filters('geoopt_indexable_post_types', $types);
     }
 
     /**
-     * Vérifie si le contenu est publié, public, visible en front et indexable (non protégé, non noindex).
+     * Vérifie si un contenu est public, publié, visible en front et indexable SEO (non protégé, non noindex),
+     * indépendamment de la sélection S3 dans les réglages (utilisé notamment pour l'exposition .md publique).
      */
-    public static function is_indexable(\WP_Post $post): bool
+    public static function is_publicly_indexable(\WP_Post $post): bool
     {
         if ($post->post_type === 'attachment') {
             return false;
@@ -77,6 +82,19 @@ class VectorIndexer
         }
 
         return true;
+    }
+
+    /**
+     * Vérifie si le contenu doit être synchronisé dans la Vector DB S3
+     * (doit appartenir aux post_types cochés dans les réglages ET être publiquement indexable).
+     */
+    public static function is_indexable(\WP_Post $post): bool
+    {
+        if (!in_array($post->post_type, self::get_indexable_post_types(), true)) {
+            return false;
+        }
+
+        return self::is_publicly_indexable($post);
     }
 
     /**
@@ -446,6 +464,11 @@ class VectorIndexer
     {
         $force = isset($assoc_args['force']);
         $types = self::get_indexable_post_types();
+
+        if (empty($types)) {
+            \WP_CLI::warning('Aucun type de publication sélectionné dans les réglages GEO Optimizer.');
+            return;
+        }
 
         $ids = get_posts([
             'post_type'      => $types,

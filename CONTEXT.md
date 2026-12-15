@@ -82,9 +82,9 @@ Une même page produit **3 dérivés distincts** selon le consommateur afin d'op
 
 ### Périmètre exact des contenus pris en charge
 * **Tous les `WP_Post` de types publics visibles (`Helper::get_viewable_post_types()`, hors `attachment`) :**
-  * Sont éligibles à l'endpoint `.md` public, à la metabox `Aperçu Markdown IA (.md)` et à la Vector DB S3 (dès lors qu'ils sont `publish`, sans mot de passe et non marqués `noindex` dans Yoast SEO).
-* **Rôle exclusif du réglage `post_types` (`Réglages -> Geo optimizer`) :**
-  * Cette case à cocher sert **uniquement** à afficher l'assistant IA dans la barre latérale Gutenberg (`Metabox`), la colonne de score (`Listing`) et la metabox de debug des prompts (`Post`) sur les types éditoriaux choisis.
+  * Sont éligibles à l'endpoint `.md` public (`VectorIndexer::is_publicly_indexable()`) et à la metabox `Aperçu Markdown IA (.md)` (dès lors qu'ils sont `publish`, sans mot de passe et non marqués `noindex` dans Yoast SEO), même s'ils ne sont pas cochés dans les réglages.
+* **Rôle du réglage `post_types` (`Réglages -> Geo optimizer`) :**
+  * Pilote à la fois **la synchronisation Vector DB S3** (`VectorIndexer::get_indexable_post_types()`, `VectorIndexer::is_indexable()`, tableau `Outils -> Geo optimizer`, hook `save_post` et `wp geoopt sync-s3`) et **l'assistant IA éditorial** dans l'admin (`Metabox` latérale, colonne `Listing` et metabox Debug des prompts).
 * **Index `/llms.txt` :** fonctionne en **opt-in par page** (`_geo_include_in_llmstxt = '1'`, enregistré immédiatement en AJAX dans la metabox sans attendre la mise à jour du post) et reste un endpoint unique (pas de duplication/segmentation des traductions).
 * **Exclusion volontaire des termes de taxonomie et pages d'archives :**
   * Le plugin ne génère **pas** de `.md` ni d'entrées Vector DB pour les archives ou taxonomies (évite la duplication superficielle dans les embeddings RAG, les pièges de pagination SSG et toute capture HTML dépendante du thème).

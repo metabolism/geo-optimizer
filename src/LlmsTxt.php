@@ -50,6 +50,10 @@ class LlmsTxt
 
     public function intercept_llmstxt_request(\WP $wp): void
     {
+        if (PHP_SAPI === 'cli') {
+            return;
+        }
+
         $req_uri   = (string) ($_SERVER['REQUEST_URI'] ?? '');
         $path      = (string) parse_url($req_uri, PHP_URL_PATH);
         $target    = (string) parse_url(home_url('/llms.txt'), PHP_URL_PATH);
@@ -62,6 +66,10 @@ class LlmsTxt
 
     public function render_llmstxt(): void
     {
+        if (PHP_SAPI === 'cli') {
+            return;
+        }
+
         if ((int) get_query_var('geo_llmstxt') !== 1) {
             return;
         }
@@ -69,7 +77,7 @@ class LlmsTxt
         exit;
     }
 
-    private function serve_llmstxt(): void
+    public function serve_llmstxt(): void
     {
         $cache_key = 'geo_opt_llmstxt_' . get_current_blog_id();
         $output    = get_transient($cache_key);

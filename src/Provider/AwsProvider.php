@@ -34,36 +34,78 @@ class AwsProvider implements ProviderInterface {
 
     /**
      * Supprime par lots (max 200 objets par appel AJAX, parallélisés par 25 via deleteObject)
-     * les fichiers S3 du site courant (pages/b<blog_id>-* en Multisite, pages/* en monocouche).
+     * les fichiers S3 :
+     * - $scope === 'all'  : vide intégralement pages/* (tous les sous-sites + anciens fichiers sans préfixe bX-).
+     * - $scope === 'site' : vide pages/b<blog_id>-* (et sur le blog #1 en Multisite, nettoie aussi les anciens fichiers pages/<digits>-* hérités d'avant la migration).
      */
-    public function purge_all_pages(?string $next_token = null): array
+    public function purge_all_pages(?string $next_token = null, string $scope = 'site'): array
     {
-        $bucket      = trim((string) Plugin::get_option('s3_bucket'));
-        $site_prefix = $this->get_site_object_prefix();
-
+        $bucket = trim((string) Plugin::get_option('s3_bucket'));
         if (empty($bucket)) {
             throw new \Exception('Nom du bucket S3 manquant dans les réglages.');
         }
 
-        $s3 = $this->get_s3_client();
+        $base_prefix = $this->get_normalized_prefix();
+        $site_prefix = $this->get_site_object_prefix();
+        $is_ms       = function_exists('is_multisite') && is_multisite();
+        $blog_id     = function_exists('get_current_blog_id') ? max(1, (int) get_current_blog_id()) : 1;
 
-        $list     = $s3->listObjectsV2([
-            'Bucket'  => $bucket,
-            'Prefix'  => $site_prefix,
-            'MaxKeys' => 200,
-        ]);
-        $contents = $list['Contents'] ?? [];
+        // Sur le blog #1 ou en purge globale 'all', on scanne pages/ pour attraper aussi les anciens fichiers sans préfixe b1-
+        $scan_base = ($scope === 'all') || ($is_ms && $blog_id === 1);
+        $prefix    = $scan_base ? $base_prefix : $site_prefix;
 
-        $commands = [];
-        foreach ($contents as $obj) {
-            $key = $obj['Key'] ?? '';
-            if ($key !== '' && $key !== $site_prefix) {
-                $commands[] = $s3->getCommand('DeleteObject', [
-                    'Bucket' => $bucket,
-                    'Key'    => $key,
-                ]);
+        $should_delete = static function (string $key) use ($scope, $base_prefix, $site_prefix, $is_ms, $blog_id): bool {
+            if ($key === '' || $key === $base_prefix || $key === $site_prefix) {
+                return false;
             }
-        }
+            if ($scope === 'all' || !$is_ms) {
+                return true;
+            }
+            if (str_starts_with($key, $site_prefix)) {
+                return true;
+            }
+            // Sur le blog principal (#1), supprimer aussi les fichiers hérités d'avant le préfixe Multisite (tout ce qui ne commence pas par pages/b<autre_id>-)
+            if ($blog_id === 1) {
+                $rel = substr($key, strlen($base_prefix));
+                return !preg_match('/^b\d+-/', $rel);
+            }
+            return false;
+        };
+
+        $s3       = $this->get_s3_client();
+        $commands = [];
+        $token    = ($next_token !== null && $next_token !== '' && $next_token !== 'continue') ? $next_token : null;
+        $has_more = false;
+
+        // Parcourir S3 jusqu'à réunir max 200 fichiers correspondant au périmètre demandé
+        do {
+            $params = [
+                'Bucket'  => $bucket,
+                'Prefix'  => $prefix,
+                'MaxKeys' => 250,
+            ];
+            if ($token) {
+                $params['ContinuationToken'] = $token;
+            }
+
+            $list = $s3->listObjectsV2($params);
+            foreach ($list['Contents'] ?? [] as $obj) {
+                $key = (string) ($obj['Key'] ?? '');
+                if ($should_delete($key)) {
+                    $commands[] = $s3->getCommand('DeleteObject', [
+                        'Bucket' => $bucket,
+                        'Key'    => $key,
+                    ]);
+                    if (count($commands) >= 200) {
+                        $has_more = true;
+                        break 2;
+                    }
+                }
+            }
+
+            $is_truncated = !empty($list['IsTruncated']);
+            $token        = $is_truncated ? ($list['NextContinuationToken'] ?? null) : null;
+        } while ($token);
 
         if (empty($commands)) {
             return ['deleted' => 0, 'next_token' => null];
@@ -87,22 +129,12 @@ class AwsProvider implements ProviderInterface {
             throw new \Exception('Erreur suppression S3 : ' . $errors[0]);
         }
 
-        $check_remaining = $s3->listObjectsV2([
-            'Bucket'  => $bucket,
-            'Prefix'  => $site_prefix,
-            'MaxKeys' => 2,
-        ]);
-
-        $remaining_count = 0;
-        foreach ($check_remaining['Contents'] ?? [] as $obj) {
-            if (($obj['Key'] ?? '') !== $site_prefix) {
-                $remaining_count++;
-            }
-        }
+        // S'il y avait >= 200 suppressions (ou un token restant), un tour suivant vérifiera s'il en reste
+        $next = ($has_more || $token !== null) ? ($token ?: 'continue') : null;
 
         return [
             'deleted'    => $deleted,
-            'next_token' => $remaining_count > 0 ? 'continue' : null,
+            'next_token' => $next,
         ];
     }
 

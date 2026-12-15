@@ -181,49 +181,69 @@ class Tools
                             </tbody>
                         </table>
 
-                        <!-- Barre de progression (affichée uniquement pendant une opération) -->
-                        <div id="geo-vector-progress-box" class="geo-progress-box">
-                            <div class="geo-progress-header">
-                                <strong id="geo-vector-progress-label">Opération en cours...</strong>
-                                <span id="geo-vector-progress-counter">0 / 0</span>
-                            </div>
-                            <div class="geo-progress-track">
-                                <div id="geo-vector-progress-bar" class="geo-progress-bar"></div>
-                            </div>
-                            <div id="geo-vector-progress-errors" class="geo-progress-errors"></div>
+                    <?php endif; ?>
+
+                    <!-- Barre de progression (affichée uniquement pendant une opération) -->
+                    <div id="geo-vector-progress-box" class="geo-progress-box">
+                        <div class="geo-progress-header">
+                            <strong id="geo-vector-progress-label">Opération en cours...</strong>
+                            <span id="geo-vector-progress-counter">0 / 0</span>
                         </div>
+                        <div class="geo-progress-track">
+                            <div id="geo-vector-progress-bar" class="geo-progress-bar"></div>
+                        </div>
+                        <div id="geo-vector-progress-errors" class="geo-progress-errors"></div>
+                    </div>
 
-                        <!-- Accordéon discret : Maintenance avancée & Purge complète -->
-                        <details class="geo-advanced-prompt geo-tools-advanced">
-                            <summary>Options avancées &amp; remise à zéro</summary>
-                            <div class="geo-tools-advanced-box">
-                                <div class="geo-tools-advanced-desc">
-                                    Ré-exporter tous les fichiers sur S3 ou supprimer de S3 tous les fichiers associés à ce site (<code><?= esc_html($s3_ns_label) ?></code>).
-                                </div>
-                                <div class="geo-btn-group">
-                                    <?php if (!empty($all_indexable_ids)): ?>
+                    <!-- Accordéon discret : Maintenance avancée & Purge complète (toujours accessible même si aucun post_type n'est coché) -->
+                    <details class="geo-advanced-prompt geo-tools-advanced">
+                        <summary>Options avancées &amp; remise à zéro</summary>
+                        <div class="geo-tools-advanced-box">
+                            <div class="geo-tools-advanced-desc">
+                                Ré-exporter tous les fichiers sur S3 ou purger les documents S3 de ce site (<code><?= esc_html($s3_ns_label) ?></code>) ou de tout le bucket (<code>pages/*</code>).
+                            </div>
+                            <div class="geo-btn-group">
+                                <?php if (!empty($all_indexable_ids)): ?>
+                                    <button type="button"
+                                            class="button js-geo-vector-sync"
+                                            data-ids="<?= esc_attr(wp_json_encode(array_values($all_indexable_ids))) ?>"
+                                            data-force="1"
+                                            data-confirm="1"
+                                            <?= !$configured ? 'disabled' : '' ?>>
+                                        Tout ré-écrire sur S3 (<?= count($all_indexable_ids) ?>)
+                                    </button>
+                                <?php endif; ?>
+
+                                <?php if (current_user_can('manage_options')): ?>
+                                    <?php if (function_exists('is_multisite') && is_multisite()): ?>
                                         <button type="button"
-                                                class="button js-geo-vector-sync"
-                                                data-ids="<?= esc_attr(wp_json_encode(array_values($all_indexable_ids))) ?>"
-                                                data-force="1"
-                                                data-confirm="1"
+                                                class="button geo-btn-danger js-geo-vector-purge"
+                                                data-scope="site"
                                                 <?= !$configured ? 'disabled' : '' ?>>
-                                            Tout ré-écrire sur S3 (<?= count($all_indexable_ids) ?>)
+                                            Vider ce sous-site
                                         </button>
-                                    <?php endif; ?>
-
-                                    <?php if (current_user_can('manage_options')): ?>
+                                        <?php if (current_user_can('manage_network')): ?>
+                                            <button type="button"
+                                                    id="btn-geo-vector-purge"
+                                                    class="button geo-btn-danger js-geo-vector-purge"
+                                                    data-scope="all"
+                                                    <?= !$configured ? 'disabled' : '' ?>>
+                                                Vider toute la Knowledge Base
+                                            </button>
+                                        <?php endif; ?>
+                                    <?php else: ?>
                                         <button type="button"
                                                 id="btn-geo-vector-purge"
-                                                class="button geo-btn-danger"
+                                                class="button geo-btn-danger js-geo-vector-purge"
+                                                data-scope="all"
                                                 <?= !$configured ? 'disabled' : '' ?>>
                                             Vider la Knowledge Base
                                         </button>
                                     <?php endif; ?>
-                                </div>
+                                <?php endif; ?>
                             </div>
-                        </details>
-                    <?php endif; ?>
+                        </div>
+                    </details>
                 </div>
             </div>
         </div>

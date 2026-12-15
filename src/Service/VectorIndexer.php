@@ -220,14 +220,29 @@ class VectorIndexer
         }
 
         $next_token = sanitize_text_field(wp_unslash($_POST['next_token'] ?? ''));
+        $raw_scope  = sanitize_key(wp_unslash($_POST['scope'] ?? 'site'));
+        $scope      = ($raw_scope === 'all' && (!function_exists('is_multisite') || !is_multisite() || current_user_can('manage_network')))
+            ? 'all'
+            : 'site';
 
         try {
-            $result = $this->provider->purge_all_pages($next_token ?: null);
+            $result = $this->provider->purge_all_pages($next_token ?: null, $scope);
 
             if (empty($result['next_token'])) {
-                delete_post_meta_by_key('_geoopt_vector_hash');
-                delete_post_meta_by_key('_geoopt_s3_key');
-                delete_post_meta_by_key('_geoopt_vector_synced_at');
+                if ($scope === 'all' && function_exists('is_multisite') && is_multisite() && function_exists('get_sites')) {
+                    $site_ids = get_sites(['fields' => 'ids', 'number' => 100]);
+                    foreach ($site_ids as $blog_id) {
+                        switch_to_blog((int) $blog_id);
+                        delete_post_meta_by_key('_geoopt_vector_hash');
+                        delete_post_meta_by_key('_geoopt_s3_key');
+                        delete_post_meta_by_key('_geoopt_vector_synced_at');
+                        restore_current_blog();
+                    }
+                } else {
+                    delete_post_meta_by_key('_geoopt_vector_hash');
+                    delete_post_meta_by_key('_geoopt_s3_key');
+                    delete_post_meta_by_key('_geoopt_vector_synced_at');
+                }
 
                 $sync = $this->provider->trigger_sync();
                 if (!empty($sync['started'])) {

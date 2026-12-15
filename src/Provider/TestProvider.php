@@ -16,7 +16,7 @@ class TestProvider implements ProviderInterface
     public array $retrieveResults = [];
     public bool $connectionOk = true;
 
-    public function purge_all_pages(?string $next_token = null): array
+    public function purge_all_pages(?string $next_token = null, string $scope = 'site'): array
     {
         return ['deleted' => 0, 'next_token' => null];
     }

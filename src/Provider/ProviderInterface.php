@@ -12,7 +12,7 @@ interface ProviderInterface {
      * Vide intégralement le stockage/index vectoriel du provider (paginé).
      * Retourne ['deleted' => int, 'next_token' => string|null]
      */
-    public function purge_all_pages(?string $next_token = null): array;
+    public function purge_all_pages(?string $next_token = null, string $scope = 'site'): array;
 
     /**
      * Recherche sémantique dans la Vector DB.

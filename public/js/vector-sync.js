@@ -147,13 +147,18 @@ export function initVectorSync() {
 		}
 	});
 
-	onDelegate('#btn-geo-vector-purge', 'click', async (event) => {
+	onDelegate('.js-geo-vector-purge, #btn-geo-vector-purge', 'click', async (event, $btn) => {
 		event.preventDefault();
-		if (!confirm('⚠️ Attention : tous les fichiers présents dans le dossier S3 pages/ vont être supprimés et la Knowledge Base sera vidée (y compris les anciens documents).\n\nConfirmer la remise à zéro complète ?')) {
+		const scope = $btn.dataset.scope || 'site';
+		const confirmMsg = scope === 'all'
+			? '⚠️ Attention : TOUS les fichiers présents dans S3 pages/* (tous sous-sites et anciens documents inclus) vont être supprimés et la Knowledge Base sera entièrement vidée.\n\nConfirmer la remise à zéro intégrale ?'
+			: '⚠️ Attention : tous les fichiers S3 de ce sous-site (ainsi que les anciens fichiers non préfixés si vous êtes sur le site principal) vont être supprimés.\n\nConfirmer la purge de ce site ?';
+
+		if (!confirm(confirmMsg)) {
 			return;
 		}
 
-		const $controls = document.querySelectorAll('.js-geo-vector-sync, #btn-geo-vector-purge, #btn-geo-trigger-ingestion');
+		const $controls = document.querySelectorAll('.js-geo-vector-sync, .js-geo-vector-purge, #btn-geo-vector-purge, #btn-geo-trigger-ingestion');
 		$controls.forEach(($el) => { $el.disabled = true; });
 
 		document.getElementById('geo-vector-progress-box')?.classList.add('is-visible');
@@ -170,12 +175,14 @@ export function initVectorSync() {
 
 		let nextToken = '';
 		let totalDeleted = 0;
+		let lastSync = null;
 
 		do {
 			try {
-				const data = await postAjax('geo_opt_vector_purge', { next_token: nextToken });
+				const data = await postAjax('geo_opt_vector_purge', { next_token: nextToken, scope });
 				totalDeleted += data.deleted || 0;
 				nextToken = data.next_token || '';
+				if (data.sync) lastSync = data.sync;
 				if ($counter) $counter.textContent = `${totalDeleted} fichiers S3 supprimés`;
 				setProgressWidth($bar, nextToken ? 65 : 100);
 			} catch (error) {
@@ -185,8 +192,11 @@ export function initVectorSync() {
 		} while (nextToken);
 
 		if (!$errors?.children.length) {
-			if ($label) $label.textContent = `✅ S3 vidé (${totalDeleted} fichiers supprimés) et synchronisation Bedrock démarrée. Rechargement...`;
-			setTimeout(() => window.location.reload(), 1500);
+			const syncNote = (lastSync && !lastSync.started && lastSync.reason === 'already_running')
+				? 'Un job Bedrock est déjà en cours : cliquez sur « Synchroniser l’index KB » dès qu’il sera terminé.'
+				: 'Synchronisation Bedrock démarrée (la suppression des vecteurs prend 1 à 3 min côté AWS).';
+			if ($label) $label.textContent = `✅ S3 vidé (${totalDeleted} fichiers supprimés). ${syncNote}`;
+			setTimeout(() => window.location.reload(), 2200);
 		} else {
 			$controls.forEach(($el) => { $el.disabled = false; });
 		}

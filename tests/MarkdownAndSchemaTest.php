@@ -6,7 +6,7 @@ use GeoOptimizer\MarkdownNegotiation;
 use GeoOptimizer\Schema;
 use GeoOptimizer\Service\Evaluation;
 
-TestRunner::run('MarkdownNegotiation::get_md_permalink gère accueil, traductions et slugs courts (/rh/)', function (): void {
+TestRunner::run('MarkdownNegotiation::get_permalink gère accueil, traductions et slugs courts (/rh/)', function (): void {
     $home = WpTestStore::addPost([
         'ID'        => 1,
         'post_name' => 'accueil',
@@ -30,10 +30,10 @@ TestRunner::run('MarkdownNegotiation::get_md_permalink gère accueil, traduction
 
     WpTestStore::$pllTranslations[1] = ['fr' => 1, 'en' => 2];
 
-    TestRunner::assertSame('https://example.com/index.md', MarkdownNegotiation::get_md_permalink($home));
-    TestRunner::assertSame('https://example.com/en/index.md', MarkdownNegotiation::get_md_permalink($homeEn));
-    TestRunner::assertSame('https://example.com/rh.md', MarkdownNegotiation::get_md_permalink($shortSlug));
-    TestRunner::assertSame('https://example.com/contact.md', MarkdownNegotiation::get_md_permalink($htmlSlug));
+    TestRunner::assertSame('https://example.com/index.md', MarkdownNegotiation::get_permalink($home));
+    TestRunner::assertSame('https://example.com/en/index.md', MarkdownNegotiation::get_permalink($homeEn));
+    TestRunner::assertSame('https://example.com/rh.md', MarkdownNegotiation::get_permalink($shortSlug));
+    TestRunner::assertSame('https://example.com/contact.md', MarkdownNegotiation::get_permalink($htmlSlug));
 });
 
 TestRunner::run('MarkdownNegotiation::render_post_markdown inclut frontmatter sobre et last_verified uniquement après validation', function (): void {

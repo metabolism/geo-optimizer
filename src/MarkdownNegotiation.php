@@ -38,7 +38,7 @@ class MarkdownNegotiation
     /**
      * Génère l'URL de la version Markdown (.md) d'un contenu WordPress.
      */
-    public static function get_md_permalink($post = 0): string
+    public static function get_permalink($post = 0): string
     {
         $post = get_post($post);
         if (!($post instanceof \WP_Post)) {
@@ -46,6 +46,7 @@ class MarkdownNegotiation
         }
 
         $permalink = get_permalink($post);
+
         if (!$permalink) {
             return '';
         }
@@ -197,7 +198,7 @@ class MarkdownNegotiation
             return;
         }
 
-        $md_url = self::get_md_permalink($post);
+        $md_url = self::get_permalink($post);
         if ($md_url === '') {
             return;
         }
@@ -228,7 +229,7 @@ class MarkdownNegotiation
             return;
         }
 
-        $markdown_url   = self::get_md_permalink($post);
+        $markdown_url   = self::get_permalink($post);
         $llms_txt_url   = home_url('/llms.txt');
         $explicit_query = isset($_GET['format']) && strtolower(sanitize_key(wp_unslash($_GET['format']))) === 'markdown';
         $accept_header  = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');

@@ -13,7 +13,7 @@ if (!function_exists('get_md_permalink')) {
      */
     function get_md_permalink($post = 0): string
     {
-        return \GeoOptimizer\MarkdownNegotiation::get_md_permalink($post);
+        return \GeoOptimizer\MarkdownNegotiation::get_permalink($post);
     }
 }
 

@@ -64,14 +64,25 @@ class ContentExtractor
         setup_postdata($post);
 
         $filtered_html = '';
+
         try {
-            $blocks = parse_blocks($post->post_content);
-            foreach ($blocks as $block) {
-                $name = $block['blockName'] ?? '';
-                if ($exclude_ai && $name && in_array($name, $ai_blocks, true)) {
-                    continue;
+
+            if( has_blocks($post->post_content) ){
+
+                $blocks = parse_blocks($post->post_content);
+
+                foreach ($blocks as $block) {
+                    $name = $block['blockName'] ?? '';
+                    if ($exclude_ai && $name && in_array($name, $ai_blocks, true)) {
+                        continue;
+                    }
+                    $filtered_html .= render_block($block);
                 }
-                $filtered_html .= render_block($block);
+            }
+            else{
+
+                $post_content  = get_the_content();
+                $filtered_html = apply_filters( 'the_content', $post_content );
             }
         } finally {
             self::$rendering_export = false;

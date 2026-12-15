@@ -14,6 +14,9 @@ final class WpTestStore
     public static array $postTypes = [];
     public static array $pllTranslations = [];
     public static int $currentPostId = 0;
+    public static bool $isMultisite = false;
+    public static int $blogId = 1;
+    public static string $locale = 'fr_FR';
     public static string $homeUrl = 'https://example.com';
     public static string $blogName = 'Site Test';
 
@@ -25,6 +28,9 @@ final class WpTestStore
         self::$filters         = [];
         self::$pllTranslations = [];
         self::$currentPostId   = 0;
+        self::$isMultisite     = false;
+        self::$blogId          = 1;
+        self::$locale          = 'fr_FR';
         self::$homeUrl         = 'https://example.com';
         self::$blogName        = 'Site Test';
         self::$postTypes       = [
@@ -246,7 +252,9 @@ function remove_accents(string $str): string
     ]);
 }
 
-function get_locale(): string { return 'fr_FR'; }
+function get_locale(): string { return WpTestStore::$locale; }
+function is_multisite(): bool { return WpTestStore::$isMultisite; }
+function get_current_blog_id(): int { return WpTestStore::$blogId; }
 function current_time(string $type): string { return $type === 'c' ? '2026-03-01T09:00:00+00:00' : '2026-03-01 09:00:00'; }
 
 function add_filter(string $tag, callable $callback, int $priority = 10, int $accepted_args = 1): void

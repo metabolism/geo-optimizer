@@ -53,3 +53,44 @@ TestRunner::run('VectorIndexer::is_indexable exige un post_type coché dans les 
     TestRunner::assertFalse(VectorIndexer::is_indexable($att));
     TestRunner::assertFalse(VectorIndexer::is_indexable($noind));
 });
+
+TestRunner::run('Multisite S3: deux sous-sites (FR blog 1 / EN blog 2) avec le même ID et slug ne s'écrasent pas', function (): void {
+    $provider = new \GeoOptimizer\Provider\TestProvider();
+    add_filter('geoopt_provider_instance', static fn () => $provider);
+    WpTestStore::$isMultisite = true;
+    WpTestStore::setSettings(['post_types' => ['page'], 's3_bucket' => 'shared-bucket']);
+
+    // Blog 1 (FR) — Post #12 slug "contact"
+    WpTestStore::$blogId  = 1;
+    WpTestStore::$locale  = 'fr_FR';
+    WpTestStore::$homeUrl = 'https://example.com';
+    $frPost = WpTestStore::addPost([
+        'ID'           => 12,
+        'post_title'   => 'Contact',
+        'post_name'    => 'contact',
+        'post_content' => '<p>Contactez notre équipe France.</p>',
+    ]);
+    $frPayload = VectorIndexer::compute_post_payload($frPost);
+    $frKey     = $provider->upsert_page(12, $frPayload['label'], $frPayload['txt'], $frPayload['metadata']);
+
+    // Blog 2 (EN) — Même Post #12 et même slug "contact"
+    WpTestStore::$blogId  = 2;
+    WpTestStore::$locale  = 'en_US';
+    WpTestStore::$homeUrl = 'https://example.com/en';
+    $enPost = WpTestStore::addPost([
+        'ID'           => 12,
+        'post_title'   => 'Contact',
+        'post_name'    => 'contact',
+        'post_content' => '<p>Contact our international team.</p>',
+    ]);
+    $enPayload = VectorIndexer::compute_post_payload($enPost);
+    $enKey     = $provider->upsert_page(12, $enPayload['label'], $enPayload['txt'], $enPayload['metadata']);
+
+    TestRunner::assertSame('pages/b1-12-contact.txt', $frKey);
+    TestRunner::assertSame('pages/b2-12-contact.txt', $enKey);
+    TestRunner::assertSame('fr', $frPayload['metadata']['language']);
+    TestRunner::assertSame('en', $enPayload['metadata']['language']);
+    TestRunner::assertSame('1', $frPayload['metadata']['blog_id']);
+    TestRunner::assertSame('2', $enPayload['metadata']['blog_id']);
+    TestRunner::assertTrue($frPayload['hash'] !== $enPayload['hash'], 'Les hashs S3 des deux sous-sites doivent être distincts');
+});

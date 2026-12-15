@@ -120,10 +120,17 @@ class Helper
     {
         $prod_host = trim((string) Plugin::get_option('prod_host', ''));
         if ($prod_host !== '') {
+            $prod_host    = preg_replace('#^https?://#', '', rtrim($prod_host, '/'));
+            $prod_domain  = explode('/', (string) $prod_host)[0];
             $current_host = wp_parse_url(home_url(), PHP_URL_HOST);
-            if ($current_host && $current_host !== $prod_host) {
-                $prod_host = preg_replace('#^https?://#', '', rtrim($prod_host, '/'));
-                $url       = str_replace($current_host, $prod_host, $url);
+
+            if ($current_host && $prod_domain !== '' && $current_host !== $prod_domain) {
+                $url = (string) preg_replace(
+                    '#^(https?://)' . preg_quote((string) $current_host, '#') . '(?=[:/]|$)#i',
+                    '$1' . $prod_domain,
+                    $url,
+                    1
+                );
             }
         }
         return $url;

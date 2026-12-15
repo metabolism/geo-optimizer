@@ -102,7 +102,7 @@ Une même page produit **3 dérivés distincts** selon le consommateur afin d'op
   * `audit.txt` : compare HTML brut (max 40 000 car.) et Markdown avec liens (max 25 000 car.).
 * **Sécurité & Performances AWS :**
   * Clés IAM chiffrées en **AES-256-CBC** (`LOGGED_IN_KEY . LOGGED_IN_SALT`) et masquées (`••••`) dans l'interface.
-  * Préfixe S3 verrouillé sur `pages/` ; Bedrock KB doit indexer les attributs de métadonnées `language`, `url`, `title`.
+  * Préfixe S3 verrouillé sur `pages/` (en WordPress Multisite sur bucket partagé, les clés sont automatiquement préfixées par sous-site `pages/b<blog_id>-<idWP>-<libelle>.txt` afin d'éviter toute collision d'ID ou de purge entre blogs FR et EN, tout en respectant la politique IAM `pages/*`) ; métadonnées `.metadata.json` : `language`, `url`, `title`, `blog_id`.
   * `VectorIndexer::sync_post_to_s3()` compare le hash MD5 courant à `_geoopt_vector_hash` (aucun envoi S3 si inchangé).
   * `StartIngestionJob` regroupés via WP-Cron différé de 5 min (`geoopt_run_kb_ingestion_cron` + option `geoopt_kb_dirty`), replanifié automatiquement si un job est `STARTING`/`IN_PROGRESS`.
 * **Inventaire des données & Endpoints AJAX (`nonce: geo-opt`) :**

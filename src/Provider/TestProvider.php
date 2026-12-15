@@ -39,6 +39,11 @@ class TestProvider implements ProviderInterface
 
     public function upsert_page(int $post_id, string $label, string $content, array $metadata): string
     {
+        if (function_exists('is_multisite') && is_multisite()) {
+            $blog_id = function_exists('get_current_blog_id') ? max(1, (int) get_current_blog_id()) : 1;
+            return "pages/b{$blog_id}-{$post_id}-{$label}.txt";
+        }
+
         return "pages/{$post_id}-{$label}.txt";
     }
 

@@ -34,12 +34,12 @@ class AwsProvider implements ProviderInterface {
 
     /**
      * Supprime par lots (max 200 objets par appel AJAX, parallélisés par 25 via deleteObject)
-     * tous les fichiers présents sous le préfixe pages/ du bucket S3.
+     * les fichiers S3 du site courant (pages/b<blog_id>-* en Multisite, pages/* en monocouche).
      */
     public function purge_all_pages(?string $next_token = null): array
     {
-        $bucket = trim((string) Plugin::get_option('s3_bucket'));
-        $prefix = $this->get_normalized_prefix();
+        $bucket      = trim((string) Plugin::get_option('s3_bucket'));
+        $site_prefix = $this->get_site_object_prefix();
 
         if (empty($bucket)) {
             throw new \Exception('Nom du bucket S3 manquant dans les réglages.');
@@ -47,10 +47,9 @@ class AwsProvider implements ProviderInterface {
 
         $s3 = $this->get_s3_client();
 
-        // On liste toujours les 200 premiers objets restants dans pages/
         $list     = $s3->listObjectsV2([
             'Bucket'  => $bucket,
-            'Prefix'  => $prefix,
+            'Prefix'  => $site_prefix,
             'MaxKeys' => 200,
         ]);
         $contents = $list['Contents'] ?? [];
@@ -58,7 +57,7 @@ class AwsProvider implements ProviderInterface {
         $commands = [];
         foreach ($contents as $obj) {
             $key = $obj['Key'] ?? '';
-            if ($key !== '' && $key !== $prefix) {
+            if ($key !== '' && $key !== $site_prefix) {
                 $commands[] = $s3->getCommand('DeleteObject', [
                     'Bucket' => $bucket,
                     'Key'    => $key,
@@ -88,16 +87,15 @@ class AwsProvider implements ProviderInterface {
             throw new \Exception('Erreur suppression S3 : ' . $errors[0]);
         }
 
-        // Vérifier s'il reste encore d'autres objets dans pages/
         $check_remaining = $s3->listObjectsV2([
             'Bucket'  => $bucket,
-            'Prefix'  => $prefix,
+            'Prefix'  => $site_prefix,
             'MaxKeys' => 2,
         ]);
 
         $remaining_count = 0;
         foreach ($check_remaining['Contents'] ?? [] as $obj) {
-            if (($obj['Key'] ?? '') !== $prefix) {
+            if (($obj['Key'] ?? '') !== $site_prefix) {
                 $remaining_count++;
             }
         }
@@ -110,9 +108,11 @@ class AwsProvider implements ProviderInterface {
 
     public function retrieve(string $post_url, string $summary, int $number_of_results = 2): array
     {
-        $post_url = Helper::normalize_prod_url($post_url);
-        $post_id  = url_to_postid($post_url);
-        $lang     = Helper::get_post_language($post_id);
+        // Résoudre l'ID et la langue AVANT normalize_prod_url() pour ne pas perdre la langue en local/staging
+        $post_id     = function_exists('url_to_postid') ? (int) url_to_postid($post_url) : 0;
+        $lang        = Helper::get_post_language($post_id);
+        $filter_url  = Helper::normalize_prod_url($post_url);
+        $cur_blog_id = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
 
         $related_context = [];
         $agent_runtime   = $this->get_bedrock_agent_runtime_client();
@@ -128,7 +128,7 @@ class AwsProvider implements ProviderInterface {
                     'filter'             => [
                         'andAll' => [
                             ['equals'    => ['key' => 'language', 'value' => $lang]],
-                            ['notEquals' => ['key' => 'url', 'value' => $post_url]],
+                            ['notEquals' => ['key' => 'url', 'value' => $filter_url]],
                         ]
                     ]
                 ]
@@ -139,16 +139,23 @@ class AwsProvider implements ProviderInterface {
             $meta          = $res['metadata'] ?? [];
             $s3_uri        = $res['location']['s3Location']['uri'] ?? '';
             $found_post_id = 0;
+            $found_blog_id = !empty($meta['blog_id']) ? (int) $meta['blog_id'] : 0;
 
-            // Extraction de <idWP> depuis s3://bucket/pages/<idWP>-<libelle>.txt
-            if ($s3_uri && preg_match('#/(\d+)-[^/]+\.txt$#', $s3_uri, $m)) {
-                $found_post_id = (int) $m[1];
-            } elseif (!empty($meta['url'])) {
-                $found_post_id = (int) url_to_postid($meta['url']);
+            // Extraction de pages/b<blogId>-<idWP>-<libelle>.txt (Multisite) ou pages/<idWP>-<libelle>.txt
+            if ($s3_uri && preg_match('#/(?:b(\d+)-)?(\d+)-[^/]+\.txt$#', $s3_uri, $m)) {
+                if ($m[1] !== '') {
+                    $found_blog_id = (int) $m[1];
+                }
+                if ($found_blog_id === 0 || $found_blog_id === $cur_blog_id) {
+                    $found_post_id = (int) $m[2];
+                }
+            } elseif (!empty($meta['url']) && ($found_blog_id === 0 || $found_blog_id === $cur_blog_id)) {
+                $found_post_id = function_exists('url_to_postid') ? (int) url_to_postid((string) $meta['url']) : 0;
             }
 
             $related_context[] = [
                 'post_id' => $found_post_id,
+                'blog_id' => $found_blog_id ?: $cur_blog_id,
                 'title'   => $meta['title'] ?? 'Source liée',
                 'url'     => $meta['url'] ?? '',
                 'text'    => $res['content']['text'] ?? ''
@@ -159,22 +166,23 @@ class AwsProvider implements ProviderInterface {
     }
 
     /**
-     * Dépose pages/<idWP>-<libelle>.txt et .txt.metadata.json sur S3
-     * après avoir nettoyé tout ancien fichier pages/<idWP>-* si le titre a changé.
+     * Dépose pages/[b<blogId>-]<idWP>-<libelle>.txt et .txt.metadata.json sur S3
+     * après avoir nettoyé tout ancien fichier de ce post sur ce sous-site si le titre a changé.
      */
     public function upsert_page(int $post_id, string $label, string $content, array $metadata): string
     {
-        $bucket = trim((string) Plugin::get_option('s3_bucket'));
-        $prefix = $this->get_normalized_prefix();
+        $bucket      = trim((string) Plugin::get_option('s3_bucket'));
+        $site_prefix = $this->get_site_object_prefix();
+        $blog_id     = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
 
         if (empty($bucket)) {
             throw new \Exception('Nom du bucket S3 manquant dans les réglages.');
         }
 
         $s3          = $this->get_s3_client();
-        $txt_key     = "{$prefix}{$post_id}-{$label}.txt";
+        $txt_key     = "{$site_prefix}{$post_id}-{$label}.txt";
         $meta_key    = "{$txt_key}.metadata.json";
-        $post_prefix = "{$prefix}{$post_id}-";
+        $post_prefix = "{$site_prefix}{$post_id}-";
 
         $existing = $s3->listObjectsV2([
             'Bucket' => $bucket,
@@ -183,6 +191,21 @@ class AwsProvider implements ProviderInterface {
 
         foreach ($existing['Contents'] ?? [] as $obj) {
             if (!in_array($obj['Key'], [$txt_key, $meta_key], true)) {
+                $s3->deleteObject([
+                    'Bucket' => $bucket,
+                    'Key'    => $obj['Key'],
+                ]);
+            }
+        }
+
+        // Migration douce en Multisite sur le blog #1 : nettoie l'éventuel ancien fichier sans préfixe b1-
+        if (function_exists('is_multisite') && is_multisite() && $blog_id === 1) {
+            $legacy_prefix = $this->get_normalized_prefix() . "{$post_id}-";
+            $legacy_list   = $s3->listObjectsV2([
+                'Bucket' => $bucket,
+                'Prefix' => $legacy_prefix,
+            ]);
+            foreach ($legacy_list['Contents'] ?? [] as $obj) {
                 $s3->deleteObject([
                     'Bucket' => $bucket,
                     'Key'    => $obj['Key'],
@@ -202,6 +225,7 @@ class AwsProvider implements ProviderInterface {
                 'language' => (string) ($metadata['language'] ?? 'fr'),
                 'url'      => (string) ($metadata['url'] ?? ''),
                 'title'    => (string) ($metadata['title'] ?? ''),
+                'blog_id'  => (string) ($metadata['blog_id'] ?? $blog_id),
             ],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
 
@@ -216,30 +240,41 @@ class AwsProvider implements ProviderInterface {
     }
 
     /**
-     * Supprime tous les fichiers pages/<idWP>-* sur S3 (.txt et .metadata.json)
+     * Supprime tous les fichiers S3 de ce post sur le sous-site courant (.txt et .metadata.json).
      */
     public function delete_page(int $post_id): int
     {
-        $bucket = trim((string) Plugin::get_option('s3_bucket'));
-        $prefix = $this->get_normalized_prefix();
+        $bucket      = trim((string) Plugin::get_option('s3_bucket'));
+        $site_prefix = $this->get_site_object_prefix();
+        $blog_id     = function_exists('is_multisite') && is_multisite() && function_exists('get_current_blog_id')
+            ? (int) get_current_blog_id()
+            : 0;
 
         if (empty($bucket)) {
             return 0;
         }
 
         $s3       = $this->get_s3_client();
-        $existing = $s3->listObjectsV2([
-            'Bucket' => $bucket,
-            'Prefix' => "{$prefix}{$post_id}-",
-        ]);
+        $prefixes = ["{$site_prefix}{$post_id}-"];
+
+        if ($blog_id === 1) {
+            $prefixes[] = $this->get_normalized_prefix() . "{$post_id}-";
+        }
 
         $deleted = 0;
-        foreach ($existing['Contents'] ?? [] as $obj) {
-            $s3->deleteObject([
+        foreach ($prefixes as $post_prefix) {
+            $existing = $s3->listObjectsV2([
                 'Bucket' => $bucket,
-                'Key'    => $obj['Key'],
+                'Prefix' => $post_prefix,
             ]);
-            $deleted++;
+
+            foreach ($existing['Contents'] ?? [] as $obj) {
+                $s3->deleteObject([
+                    'Bucket' => $bucket,
+                    'Key'    => $obj['Key'],
+                ]);
+                $deleted++;
+            }
         }
 
         return $deleted;
@@ -371,6 +406,22 @@ class AwsProvider implements ProviderInterface {
     {
         $prefix = trim((string) Plugin::get_option('s3_prefix', 'pages/'), '/');
         return $prefix !== '' ? $prefix . '/' : 'pages/';
+    }
+
+    /**
+     * Retourne le préfixe S3 isolé par sous-site en Multisite (`pages/b<blog_id>-`)
+     * tout en restant sous `pages/` (conforme à la politique IAM), ou `pages/` en monocouche.
+     */
+    public function get_site_object_prefix(): string
+    {
+        $prefix = $this->get_normalized_prefix();
+
+        if (function_exists('is_multisite') && is_multisite()) {
+            $blog_id = function_exists('get_current_blog_id') ? max(1, (int) get_current_blog_id()) : 1;
+            return "{$prefix}b{$blog_id}-";
+        }
+
+        return $prefix;
     }
 
     public function converse($prompt, array $inferenceConfig = [], string $system_prompt = '', bool $decode = false): array|string

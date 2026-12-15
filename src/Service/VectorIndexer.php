@@ -181,20 +181,23 @@ class VectorIndexer
      */
     public static function compute_post_payload(\WP_Post $post): array
     {
-        $built = self::build_kb_flat_txt($post);
-        $title = $built['title'];
-        $txt   = $built['txt'];
-        $url   = Helper::normalize_prod_url((string) get_permalink($post));
-        $lang  = Helper::get_post_language($post->ID);
-        $label = self::build_s3_label($title);
+        $built   = self::build_kb_flat_txt($post);
+        $title   = $built['title'];
+        $txt     = $built['txt'];
+        $url     = Helper::normalize_prod_url((string) get_permalink($post));
+        $lang    = Helper::get_post_language($post->ID);
+        $label   = self::build_s3_label($title);
+        $blog_id = function_exists('get_current_blog_id') ? max(1, (int) get_current_blog_id()) : 1;
 
         $metadata = [
             'language' => $lang,
             'url'      => $url,
             'title'    => $title,
+            'blog_id'  => (string) $blog_id,
         ];
 
-        $hash = md5($label . '|' . wp_json_encode($metadata) . '|' . $txt);
+        $key_ns = (function_exists('is_multisite') && is_multisite()) ? "b{$blog_id}-" : '';
+        $hash   = md5($key_ns . $label . '|' . wp_json_encode($metadata) . '|' . $txt);
 
         return [
             'label'    => $label,

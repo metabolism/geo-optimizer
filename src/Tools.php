@@ -35,8 +35,11 @@ class Tools
         $post_types = VectorIndexer::get_indexable_post_types();
         $kb_id      = Plugin::get_option('kb_id', '');
         $ds_id      = Plugin::get_option('ds_id', '');
-        $bucket     = Plugin::get_option('s3_bucket', '');
-        $configured = !empty($kb_id) && !empty($ds_id) && !empty($bucket);
+        $bucket      = Plugin::get_option('s3_bucket', '');
+        $configured  = !empty($kb_id) && !empty($ds_id) && !empty($bucket);
+        $s3_ns_label = (function_exists('is_multisite') && is_multisite())
+            ? 'pages/b' . max(1, (int) get_current_blog_id()) . '-*'
+            : 'pages/';
 
         $last_job    = get_option('geoopt_last_ingestion_job', null);
         $kb_dirty    = (bool) get_option('geoopt_kb_dirty', false);
@@ -53,7 +56,7 @@ class Tools
                 <div>
                     <h1 class="geo-tools-title">Vector DB &amp; Knowledge Base</h1>
                     <p class="geo-subtitle geo-subtitle--sm">
-                        Bucket <code><?= esc_html($bucket ?: '—') ?>/pages/</code> · KB <code><?= esc_html($kb_id ?: '—') ?></code> · Source <code><?= esc_html($ds_id ?: '—') ?></code>
+                        Bucket <code><?= esc_html($bucket ?: '—') ?>/<?= esc_html($s3_ns_label) ?></code> · KB <code><?= esc_html($kb_id ?: '—') ?></code> · Source <code><?= esc_html($ds_id ?: '—') ?></code>
                     </p>
                 </div>
                 <div class="geo-pill-status is-configured" title="<?= esc_attr(sprintf('Entrée : %s | Sortie : %s (%s)', number_format_i18n($usage_stats['input_tokens']), number_format_i18n($usage_stats['output_tokens']), $usage_stats['model_label'])) ?>">
@@ -195,7 +198,7 @@ class Tools
                             <summary>Options avancées &amp; remise à zéro</summary>
                             <div class="geo-tools-advanced-box">
                                 <div class="geo-tools-advanced-desc">
-                                    Ré-exporter tous les fichiers sur S3 ou vider complètement le dossier <code>pages/</code> (supprime aussi les anciens documents hors WordPress de la Knowledge Base).
+                                    Ré-exporter tous les fichiers sur S3 ou supprimer de S3 tous les fichiers associés à ce site (<code><?= esc_html($s3_ns_label) ?></code>).
                                 </div>
                                 <div class="geo-btn-group">
                                     <?php if (!empty($all_indexable_ids)): ?>

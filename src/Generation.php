@@ -102,11 +102,15 @@ class Generation
 
         if (!empty($passages)) {
             $extended_context = "\n=== PAGES PROCHES ===\n\n";
+            $cur_blog_id      = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
             $seen_ids         = [$post->ID => true];
 
             foreach ($passages as $passage) {
-                $related_id = (int) ($passage['post_id'] ?? 0);
-                if ($related_id <= 0 && !empty($passage['url'])) {
+                $passage_blog = !empty($passage['blog_id']) ? (int) $passage['blog_id'] : $cur_blog_id;
+                $same_blog    = ($passage_blog === $cur_blog_id);
+                $related_id   = $same_blog ? (int) ($passage['post_id'] ?? 0) : 0;
+
+                if ($same_blog && $related_id <= 0 && !empty($passage['url'])) {
                     $related_id = url_to_postid($passage['url']);
                 }
 

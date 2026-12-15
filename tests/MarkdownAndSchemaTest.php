@@ -77,12 +77,6 @@ TestRunner::run('Schema::process_block_data injecte ai-disclosure et ignore sans
     TestRunner::assertContains('ai-disclosure="ai-assisted"', $aiBlock['attrs']['attributes']);
     TestRunner::assertContains('ai-provider="AWS Bedrock"', $aiBlock['attrs']['attributes']);
 
-    $humanBlock = $schema->process_block_data([
-        'blockName' => 'core/paragraph',
-        'attrs'     => [],
-    ]);
-    TestRunner::assertContains('ai-disclosure="human-only"', $humanBlock['attrs']['attributes']);
-
     // Garde de type : ne doit pas lever de TypeError si attrs['attributes'] est un tableau
     $arrayAttrBlock = $schema->process_block_data([
         'blockName' => 'thirdparty/widget',

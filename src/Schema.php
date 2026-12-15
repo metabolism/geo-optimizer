@@ -133,10 +133,9 @@ class Schema
         $evaluation    = Evaluation::get($post_id);
         $summary_block = Plugin::get_option('summary_block_name', 'acf/geo-resume');
         $faq_block     = Plugin::get_option('faq_block_name', 'acf/geo-faq');
+        $attributes    = '';
 
-        if (!in_array($parsed_block['blockName'], [$summary_block, $faq_block], true)) {
-            $attributes = sprintf(' ai-disclosure="%s"', esc_attr('human-only'));
-        } else {
+        if (in_array($parsed_block['blockName'], [$summary_block, $faq_block], true)) {
             $attributes = ' ai-disclosure="ai-assisted"';
             if (!empty($evaluation['provider'])) {
                 $attributes .= sprintf(' ai-provider="%s"', esc_attr($evaluation['provider']));
@@ -146,12 +145,12 @@ class Schema
             }
         }
 
-        $existing_attrs = $parsed_block['attrs']['attributes'] ?? '';
+        $existing_attrs = $parsed_block['attrs']['props'] ?? '';
         if (!is_string($existing_attrs)) {
             return $parsed_block;
         }
 
-        $parsed_block['attrs']['attributes'] = $existing_attrs . $attributes;
+        $parsed_block['attrs']['props'] = $existing_attrs . $attributes;
 
         return $parsed_block;
     }

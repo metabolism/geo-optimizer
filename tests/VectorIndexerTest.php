@@ -54,7 +54,7 @@ TestRunner::run('VectorIndexer::is_indexable exige un post_type coché dans les 
     TestRunner::assertFalse(VectorIndexer::is_indexable($noind));
 });
 
-TestRunner::run('Multisite S3: deux sous-sites (FR blog 1 / EN blog 2) avec le même ID et slug ne s'écrasent pas', function (): void {
+TestRunner::run('Multisite S3: deux sous-sites (FR blog 1 / EN blog 2) avec le même ID et slug ne s\'écrasent pas', function (): void {
     $provider = new \GeoOptimizer\Provider\TestProvider();
     add_filter('geoopt_provider_instance', static fn () => $provider);
     WpTestStore::$isMultisite = true;

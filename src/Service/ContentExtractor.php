@@ -24,9 +24,6 @@ class ContentExtractor
         // 3. Attributs de masquage & exclusion SEO / IA
         '//*[@aria-hidden="true"] | //*[@hidden] | //*[@inert] | //*[@data-llm-ignore] | //*[@data-nosnippet] | ' .
         // 4. Classes utilitaires lecteur d'écran / exclusion
-        '//*[contains(concat(" ", normalize-space(@class), " "), " sr-only ")] | ' .
-        '//*[contains(concat(" ", normalize-space(@class), " "), " visually-hidden ")] | ' .
-        '//*[contains(concat(" ", normalize-space(@class), " "), " screen-reader-text ")] | ' .
         '//*[contains(concat(" ", normalize-space(@class), " "), " llm-ignore ")] | ' .
         '//*[contains(concat(" ", normalize-space(@class), " "), " no-index ")]';
 
